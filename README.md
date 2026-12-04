@@ -54,6 +54,8 @@ cd cohort-10-dotnet-21294-haya
 
 ### Backend
 
+> The backend solution is added in the next phase; these commands apply once the `backend/` folder exists.
+
 ```bash
 cd backend
 dotnet restore
