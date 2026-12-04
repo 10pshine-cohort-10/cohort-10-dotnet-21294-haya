@@ -128,6 +128,7 @@ jobs:
 
       - name: Check for vulnerable packages
         if: steps.detect.outputs.exists == 'true'
+        shell: bash # runs with -eo pipefail, so a failed scan is not hidden by tee
         run: |
           dotnet list TaskManagement.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
           if grep -qE "\b(High|Critical)\b" vulnerable.txt; then
