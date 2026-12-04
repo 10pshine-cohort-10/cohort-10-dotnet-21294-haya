@@ -1,0 +1,6 @@
+# Test-specific analyzer settings
+[*.cs]
+# Test names use the Method_Scenario_ExpectedResult convention
+dotnet_diagnostic.CA1707.severity = none
+# Test controllers / fixtures may have instance members that do not use instance data
+dotnet_diagnostic.CA1822.severity = none
