@@ -20,6 +20,7 @@ env:
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
   SONARSCANNER_VERSION: "12.1.0"
+  SQLSERVER_IMAGE: "mcr.microsoft.com/mssql/server:2022-latest"
 
 jobs:
   secret-scan:
@@ -78,6 +79,30 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
+
+      - name: Start SQL Server for integration tests
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: .
+        run: |
+          # Throw-away password generated per run (never stored in the repository) and masked in logs.
+          sa_password="$(openssl rand -hex 16)Aa1!"
+          echo "::add-mask::${sa_password}"
+          docker run -d --name sqlserver \
+            -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=${sa_password}" \
+            -p 1433:1433 "${SQLSERVER_IMAGE}"
+          for attempt in $(seq 1 30); do
+            if docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "${sa_password}" -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready."
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "::error::SQL Server did not start in time."
+              docker logs sqlserver
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "TEST_SQL_CONNECTION=Server=localhost,1433;User Id=sa;Password=${sa_password};TrustServerCertificate=True" >> "$GITHUB_ENV"
 
       - name: Decide whether to run SonarCloud
         id: sonar
