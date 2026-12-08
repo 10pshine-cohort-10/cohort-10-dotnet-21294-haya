@@ -1,12 +1,15 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TaskManagement.Infrastructure.Persistence;
 
 namespace TaskManagement.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// Starts the real API in memory with the "Testing" environment.
+/// Starts the real API in memory with the "Testing" environment against its own SQL Server test database
+/// (created by the migrations at startup and dropped when the factory is disposed).
 /// Settings can be overridden per factory, and a few test-only controllers are added.
 /// </summary>
 public class TestApiFactory : WebApplicationFactory<Program>
@@ -28,9 +31,13 @@ public class TestApiFactory : WebApplicationFactory<Program>
         _settings = settings;
     }
 
+    public string ConnectionString { get; } = TestDatabase.CreateConnectionString();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:DefaultConnection", ConnectionString);
+        builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
 
         foreach (var (key, value) in _settings)
         {
@@ -39,6 +46,20 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
             services.AddControllers().AddApplicationPart(typeof(TestApiFactory).Assembly));
+    }
+
+    /// <summary>A DbContext without the API's interceptors, for arranging and checking raw data.</summary>
+    public AppDbContext CreateRawDbContext() =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString).Options);
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+
+        await using var dbContext = CreateRawDbContext();
+        await dbContext.Database.EnsureDeletedAsync();
+
+        GC.SuppressFinalize(this);
     }
 }
 
@@ -52,3 +73,15 @@ public sealed class LowRateLimitApiFactory() : TestApiFactory(new Dictionary<str
 
 /// <summary>Factory without any CORS origin: the application must refuse to start.</summary>
 public sealed class MissingCorsApiFactory() : TestApiFactory(new Dictionary<string, string?>());
+
+public static class TestApiFactoryExtensions
+{
+    /// <summary>Starts the in-memory server, which runs migrations and seeding, and returns the factory.</summary>
+    public static TFactory WithStartedServer<TFactory>(this TFactory factory)
+        where TFactory : TestApiFactory
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        _ = factory.Server;
+        return factory;
+    }
+}
