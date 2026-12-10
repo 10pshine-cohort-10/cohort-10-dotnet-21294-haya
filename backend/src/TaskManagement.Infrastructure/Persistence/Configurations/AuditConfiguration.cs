@@ -8,7 +8,5 @@ internal static class AuditConfiguration
     /// <summary>Soft-delete column plus a global filter that hides deleted rows from every query.</summary>
     public static void ConfigureSoftDelete<TEntity>(this EntityTypeBuilder<TEntity> builder)
         where TEntity : class, ISoftDeletable
-    {
-        builder.HasQueryFilter(e => !e.IsDeleted);
-    }
+        => builder.HasQueryFilter(e => !e.IsDeleted);
 }
