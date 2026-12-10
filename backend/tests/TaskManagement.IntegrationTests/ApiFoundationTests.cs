@@ -78,6 +78,26 @@ public class ApiFoundationTests(TestApiFactory factory) : IClassFixture<TestApiF
             json.RootElement.GetProperty("correlationId").GetString());
     }
 
+    [Theory]
+    [InlineData("/test/throw", HttpStatusCode.InternalServerError)]
+    [InlineData("/does-not-exist", HttpStatusCode.NotFound)]
+    public async Task Errors_ReturnProblemDetails_EvenWhenClientDoesNotAcceptJson(string path, HttpStatusCode expected)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(path, UriKind.Relative));
+        request.Headers.Accept.ParseAdd("application/xml");
+
+        var response = await _client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(body);
+        Assert.Equal((int)expected, json.RootElement.GetProperty("status").GetInt32());
+        Assert.True(json.RootElement.TryGetProperty("traceId", out _));
+        Assert.True(json.RootElement.TryGetProperty("correlationId", out _));
+        Assert.DoesNotContain("super-secret", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task UnknownRoute_ReturnsNotFoundProblemDetails()
     {

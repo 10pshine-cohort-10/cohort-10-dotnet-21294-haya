@@ -50,6 +50,7 @@ public sealed partial class CorrelationIdMiddleware(RequestDelegate next)
         && value.Length <= MaxLength
         && SafeCharacters().IsMatch(value);
 
-    [GeneratedRegex("^[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    // \z (not $): "$" would also accept a value that ends with a newline.
+    [GeneratedRegex(@"\A[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex SafeCharacters();
 }

@@ -20,6 +20,7 @@ public class CorrelationIdMiddlewareTests
     [InlineData("")]
     [InlineData("bad value with spaces")]
     [InlineData("line1\r\nFake-Log-Entry: injected")]
+    [InlineData("abc\n")]
     [InlineData("<script>alert(1)</script>")]
     public void ResolveCorrelationId_ReplacesUnsafeValue(string incoming)
     {
