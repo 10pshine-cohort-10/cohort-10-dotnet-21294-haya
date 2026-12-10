@@ -24,6 +24,8 @@ public class CorsSettingsTests
     [InlineData("https://app.example.com?x=1")]
     [InlineData("ftp://app.example.com")]
     [InlineData("app.example.com")]
+    [InlineData("https://app.example.com:443")]
+    [InlineData("http://localhost:80")]
     public void IsValidOrigin_RejectsWildcardsPathsAndInvalidValues(string? origin)
     {
         Assert.False(CorsSettings.IsValidOrigin(origin));

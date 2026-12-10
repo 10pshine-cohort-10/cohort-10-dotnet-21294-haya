@@ -10,6 +10,8 @@ public static class WebApplicationExtensions
 
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
+        ArgumentNullException.ThrowIfNull(app);
+
         // Order matters: headers and correlation id first so that every response
         // (including errors) gets them and every log line carries the correlation id.
         app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -55,6 +57,8 @@ public static class WebApplicationExtensions
 
     public static WebApplication MapApiEndpoints(this WebApplication app)
     {
+        ArgumentNullException.ThrowIfNull(app);
+
         app.MapHealthChecks(HealthPath)
             .AllowAnonymous()
             .DisableRateLimiting();

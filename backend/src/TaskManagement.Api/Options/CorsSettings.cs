@@ -46,6 +46,8 @@ public sealed class CorsSettings : IValidatableObject
             && uri.AbsolutePath == "/"
             && string.IsNullOrEmpty(uri.Query)
             && string.IsNullOrEmpty(uri.Fragment)
-            && !origin.EndsWith('/');
+            && !origin.EndsWith('/')
+            // Must be exactly what a browser sends in the Origin header, e.g. no explicit default port (:443 / :80).
+            && string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase);
     }
 }

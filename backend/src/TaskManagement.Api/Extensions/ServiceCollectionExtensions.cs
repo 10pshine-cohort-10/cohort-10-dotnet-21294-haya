@@ -78,6 +78,8 @@ public static class ServiceCollectionExtensions
             };
         });
 
+        // Must be registered after AddProblemDetails/AddControllers: used only when the built-in writers decline.
+        services.AddSingleton<IProblemDetailsWriter, JsonFallbackProblemDetailsWriter>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
         return services;
     }
