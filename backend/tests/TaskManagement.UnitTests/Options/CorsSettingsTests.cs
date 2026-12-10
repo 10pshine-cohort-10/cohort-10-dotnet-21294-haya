@@ -10,9 +10,7 @@ public class CorsSettingsTests
     [InlineData("https://app.example.com")]
     [InlineData("https://app.example.com:8443")]
     public void IsValidOrigin_AcceptsAbsoluteHttpOrigins(string origin)
-    {
-        Assert.True(CorsSettings.IsValidOrigin(origin));
-    }
+        => Assert.True(CorsSettings.IsValidOrigin(origin));
 
     [Theory]
     [InlineData(null)]
@@ -28,9 +26,7 @@ public class CorsSettingsTests
     [InlineData("http://localhost:80")]
     [InlineData("https://alice@app.example.com")]
     public void IsValidOrigin_RejectsWildcardsPathsAndInvalidValues(string? origin)
-    {
-        Assert.False(CorsSettings.IsValidOrigin(origin));
-    }
+        => Assert.False(CorsSettings.IsValidOrigin(origin));
 
     [Fact]
     public void Validate_FailsWhenNoOriginConfigured()
