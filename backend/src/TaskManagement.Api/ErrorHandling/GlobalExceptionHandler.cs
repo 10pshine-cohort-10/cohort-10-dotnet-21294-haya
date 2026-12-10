@@ -20,6 +20,9 @@ public sealed class GlobalExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentNullException.ThrowIfNull(exception);
+
         var method = httpContext.Request.Method;
         var path = httpContext.Request.Path.Value ?? string.Empty;
 

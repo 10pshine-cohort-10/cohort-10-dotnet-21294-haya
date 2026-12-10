@@ -8,9 +8,15 @@ public static class HttpContextExtensions
     /// Client IP used for rate limiting and audit logs.
     /// Forwarded headers are not trusted here; a reverse proxy must be configured explicitly before deployment.
     /// </summary>
-    public static string GetClientIp(this HttpContext context) =>
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    public static string GetClientIp(this HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    }
 
-    public static string? GetCorrelationId(this HttpContext context) =>
-        context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var value) ? value as string : null;
+    public static string? GetCorrelationId(this HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var value) ? value as string : null;
+    }
 }

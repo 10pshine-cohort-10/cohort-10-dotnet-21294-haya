@@ -14,8 +14,12 @@ public sealed partial class CorrelationIdMiddleware(RequestDelegate next)
     public const string ItemKey = "CorrelationId";
     private const int MaxLength = 64;
 
+    private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
+
     public async Task InvokeAsync(HttpContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         var correlationId = ResolveCorrelationId(context.Request.Headers[HeaderName]);
         context.Items[ItemKey] = correlationId;
 
@@ -27,7 +31,7 @@ public sealed partial class CorrelationIdMiddleware(RequestDelegate next)
 
         using (LogContext.PushProperty(ItemKey, correlationId))
         {
-            await next(context);
+            await _next(context);
         }
     }
 

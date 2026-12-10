@@ -15,7 +15,7 @@ public sealed class CorsSettings : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (AllowedOrigins.Count == 0)
+        if (AllowedOrigins is null || AllowedOrigins.Count == 0)
         {
             yield return new ValidationResult(
                 "At least one CORS origin must be configured.",
@@ -47,6 +47,7 @@ public sealed class CorsSettings : IValidatableObject
             && string.IsNullOrEmpty(uri.Query)
             && string.IsNullOrEmpty(uri.Fragment)
             && !origin.EndsWith('/')
+            && string.IsNullOrEmpty(uri.UserInfo)
             // Must be exactly what a browser sends in the Origin header, e.g. no explicit default port (:443 / :80).
             && string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase);
     }
