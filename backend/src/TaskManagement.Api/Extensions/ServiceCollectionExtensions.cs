@@ -22,6 +22,8 @@ public static class ServiceCollectionExtensions
 
     public static WebApplicationBuilder AddApiLogging(this WebApplicationBuilder builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         // preserveStaticLogger keeps the bootstrap logger separate, so several hosts
         // (e.g. integration tests) can run in the same process.
         builder.Services.AddSerilog(
@@ -36,6 +38,8 @@ public static class ServiceCollectionExtensions
 
     public static WebApplicationBuilder ConfigureKestrelLimits(this WebApplicationBuilder builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.AddServerHeader = false;
@@ -47,6 +51,9 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
         services.AddControllers();
         services.AddOpenApi();
         services.AddHealthChecks();

@@ -28,6 +28,7 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
     protected TestApiFactory(IReadOnlyDictionary<string, string?> settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
     }
 
@@ -71,8 +72,14 @@ public sealed class LowRateLimitApiFactory() : TestApiFactory(new Dictionary<str
     ["RateLimiting:GlobalWindowSeconds"] = "60",
 });
 
-/// <summary>Factory without any CORS origin: the application must refuse to start.</summary>
-public sealed class MissingCorsApiFactory() : TestApiFactory(new Dictionary<string, string?>());
+/// <summary>
+/// Factory without a usable CORS origin: the application must refuse to start.
+/// The origin is overridden with an empty value so an origin inherited from environment variables cannot leak in.
+/// </summary>
+public sealed class MissingCorsApiFactory() : TestApiFactory(new Dictionary<string, string?>
+{
+    ["Cors:AllowedOrigins:0"] = string.Empty,
+});
 
 public static class TestApiFactoryExtensions
 {

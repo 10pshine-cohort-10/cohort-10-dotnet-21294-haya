@@ -26,6 +26,7 @@ public class CorsSettingsTests
     [InlineData("app.example.com")]
     [InlineData("https://app.example.com:443")]
     [InlineData("http://localhost:80")]
+    [InlineData("https://alice@app.example.com")]
     public void IsValidOrigin_RejectsWildcardsPathsAndInvalidValues(string? origin)
     {
         Assert.False(CorsSettings.IsValidOrigin(origin));
@@ -35,6 +36,16 @@ public class CorsSettingsTests
     public void Validate_FailsWhenNoOriginConfigured()
     {
         var settings = new CorsSettings();
+
+        var results = Validate(settings);
+
+        Assert.Single(results);
+    }
+
+    [Fact]
+    public void Validate_FailsWhenOriginListIsNull()
+    {
+        var settings = new CorsSettings { AllowedOrigins = null! };
 
         var results = Validate(settings);
 

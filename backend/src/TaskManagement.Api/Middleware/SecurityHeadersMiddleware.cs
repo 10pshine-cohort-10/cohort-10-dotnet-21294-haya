@@ -14,9 +14,15 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvi
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
         "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
+    private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
+    private readonly IWebHostEnvironment _environment =
+        environment ?? throw new ArgumentNullException(nameof(environment));
+
     public Task InvokeAsync(HttpContext context)
     {
-        var isSwaggerUi = environment.IsDevelopment()
+        ArgumentNullException.ThrowIfNull(context);
+
+        var isSwaggerUi = _environment.IsDevelopment()
             && context.Request.Path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase);
 
         context.Response.OnStarting(() =>
@@ -39,6 +45,6 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvi
             return Task.CompletedTask;
         });
 
-        return next(context);
+        return _next(context);
     }
 }
