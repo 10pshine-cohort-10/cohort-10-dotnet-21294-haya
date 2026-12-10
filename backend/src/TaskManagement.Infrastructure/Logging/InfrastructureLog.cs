@@ -17,4 +17,8 @@ internal static partial class InfrastructureLog
     [LoggerMessage(EventId = 2003, Level = LogLevel.Warning,
         Message = "Default admin was not created because the configured e-mail or user name is already used")]
     public static partial void AdminSeedConflict(ILogger logger);
+
+    [LoggerMessage(EventId = 2004, Level = LogLevel.Information,
+        Message = "Default admin was created by another instance at the same time; nothing to do")]
+    public static partial void AdminSeededByAnotherInstance(ILogger logger);
 }

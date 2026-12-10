@@ -99,6 +99,21 @@ dotnet user-secrets set "SeedAdmin:Password" "<a strong password, at least 12 ch
 Production connection strings must use `Encrypt=True`; production does not apply migrations at startup
 (`Database:ApplyMigrationsOnStartup` is `false`), they are applied as a deployment step.
 
+The `dotnet ef` commands do not read the application's configuration: they use the connection in the
+`TASKMANAGEMENT_DESIGN_CONNECTION` environment variable, or local LocalDB when it is not set. To migrate another
+database, set that variable for the command only (it is the same value as `ConnectionStrings__DefaultConnection`):
+
+```bash
+TASKMANAGEMENT_DESIGN_CONNECTION="<connection string>" \
+  dotnet ef database update --project src/TaskManagement.Infrastructure --startup-project src/TaskManagement.Api
+```
+
+Alternatively, generate an idempotent SQL script and run it with your database tooling:
+
+```bash
+dotnet ef migrations script --idempotent --project src/TaskManagement.Infrastructure --startup-project src/TaskManagement.Api --output migrate.sql
+```
+
 ### Frontend
 
 Setup instructions will be added together with the frontend.

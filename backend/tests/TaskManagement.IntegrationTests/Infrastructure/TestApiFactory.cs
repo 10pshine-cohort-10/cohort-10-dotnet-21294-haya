@@ -40,6 +40,12 @@ public class TestApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:DefaultConnection", ConnectionString);
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
 
+        // Clear values that could be inherited from environment variables; factories opt in explicitly.
+        foreach (var key in new[] { "FullName", "Email", "UserName", "Password" })
+        {
+            builder.UseSetting($"SeedAdmin:{key}", string.Empty);
+        }
+
         foreach (var (key, value) in _settings)
         {
             builder.UseSetting(key, value);

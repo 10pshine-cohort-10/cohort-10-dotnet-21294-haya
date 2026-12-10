@@ -54,7 +54,23 @@ internal sealed class AdminSeeder(
         };
 
         dbContext.Users.Add(user);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Another instance may have created the admin at the same moment (unique index violation).
+            // That is fine; any other database failure is still reported.
+            dbContext.Entry(user).State = EntityState.Detached;
+            if (!await dbContext.Users.AnyAsync(u => u.Role == UserRole.Admin, cancellationToken))
+            {
+                throw;
+            }
+
+            InfrastructureLog.AdminSeededByAnotherInstance(logger);
+            return;
+        }
 
         InfrastructureLog.AdminSeeded(logger, user.Id);
     }

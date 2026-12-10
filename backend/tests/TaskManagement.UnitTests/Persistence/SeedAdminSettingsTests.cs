@@ -44,6 +44,20 @@ public class SeedAdminSettingsTests
         Assert.DoesNotContain(results, r => r.ErrorMessage!.Contains(password, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void TooLongFullName_IsRejected()
+    {
+        var settings = new SeedAdminSettings
+        {
+            FullName = new string('A', 101),
+            Email = "admin@example.test",
+            UserName = "admin",
+            Password = "long-enough-pass",
+        };
+
+        Assert.Contains(Validate(settings), r => r.MemberNames.Contains(nameof(SeedAdminSettings.FullName)));
+    }
+
     private static List<ValidationResult> Validate(SeedAdminSettings settings) =>
         [.. settings.Validate(new ValidationContext(settings))];
 }

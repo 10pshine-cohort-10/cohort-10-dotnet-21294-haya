@@ -50,6 +50,11 @@ public sealed class SeedAdminSettings : IValidatableObject
             yield return new ValidationResult("SeedAdmin:Email is not a valid e-mail address.", [nameof(Email)]);
         }
 
+        if (!string.IsNullOrWhiteSpace(FullName) && FullName.Trim().Length > User.FullNameMaxLength)
+        {
+            yield return new ValidationResult("SeedAdmin:FullName is too long.", [nameof(FullName)]);
+        }
+
         if (UserName!.Length > User.UserNameMaxLength)
         {
             yield return new ValidationResult("SeedAdmin:UserName is too long.", [nameof(UserName)]);

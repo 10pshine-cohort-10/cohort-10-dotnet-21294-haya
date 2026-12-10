@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using TaskManagement.Domain.Entities;
 using TaskManagement.Domain.Enums;
 using TaskManagement.Infrastructure.Persistence;
+using TaskManagement.Infrastructure.Persistence.Seeding;
 using TaskManagement.IntegrationTests.Infrastructure;
 
 namespace TaskManagement.IntegrationTests;
@@ -19,7 +20,13 @@ public class DatabaseTests(TestApiFactory factory) : IClassFixture<TestApiFactor
         await using var db = _factory.CreateRawDbContext();
 
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
-        var names = await db.Categories.Select(c => c.Name).OrderBy(n => n).ToListAsync();
+        // Checked by seed id, so categories added by other tests in this class do not matter.
+        var seedIds = DefaultCategories.All.Select(c => c.Id).ToList();
+        var names = await db.Categories
+            .Where(c => seedIds.Contains(c.Id))
+            .Select(c => c.Name)
+            .OrderBy(n => n)
+            .ToListAsync();
         Assert.Equal(["Personal", "Study", "Work"], names);
     }
 
