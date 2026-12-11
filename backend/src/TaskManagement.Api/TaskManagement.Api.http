@@ -1,0 +1,8 @@
+@TaskManagement.Api_HostAddress = http://localhost:5149
+
+### Liveness check
+GET {{TaskManagement.Api_HostAddress}}/health
+
+### OpenAPI document (Development only)
+GET {{TaskManagement.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
