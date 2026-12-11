@@ -9,6 +9,9 @@ using Serilog;
 using TaskManagement.Api.ErrorHandling;
 using TaskManagement.Api.Logging;
 using TaskManagement.Api.Options;
+using TaskManagement.Api.Security;
+using TaskManagement.Application.Abstractions;
+using TaskManagement.Infrastructure;
 
 namespace TaskManagement.Api.Extensions;
 
@@ -54,6 +57,10 @@ public static class ServiceCollectionExtensions
         services.AddControllers();
         services.AddOpenApi();
         services.AddHealthChecks();
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, HttpCurrentUser>();
+        services.AddInfrastructure();
 
         services.AddApiProblemDetails();
         services.AddApiCors(configuration);
