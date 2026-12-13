@@ -103,10 +103,8 @@ public class JwtTests
     }
 
     [Fact]
-    public void Settings_AcceptA256BitKey()
-    {
+    public void Settings_AcceptA256BitKey() =>
         Assert.Empty(Validate(Settings));
-    }
 
     [Theory]
     [InlineData(0)]

@@ -107,10 +107,8 @@ public class AuthValidatorsTests
     [Theory]
     [InlineData("", "password")]
     [InlineData("someone", "")]
-    public void Login_RequiresBothFields(string login, string password)
-    {
+    public void Login_RequiresBothFields(string login, string password) =>
         Assert.False(_login.Validate(new LoginRequest(login, password)).IsValid);
-    }
 
     [Fact]
     public void ChangePassword_RejectsSamePassword()
@@ -121,10 +119,8 @@ public class AuthValidatorsTests
     }
 
     [Fact]
-    public void ChangePassword_AcceptsStrongNewPassword()
-    {
+    public void ChangePassword_AcceptsStrongNewPassword() =>
         Assert.True(_changePassword.Validate(new ChangePasswordRequest("old-password", StrongPassword)).IsValid);
-    }
 
     [Theory]
     [InlineData("my-haya-password", "haya", null, true)]
@@ -132,14 +128,10 @@ public class AuthValidatorsTests
     [InlineData("contains-mailbox-1", null, "mailbox@example.com", true)]
     [InlineData("short-ab-name-123", "ab", null, false)]
     [InlineData("unrelated-phrase-1", "haya", "haya@example.com", false)]
-    public void PasswordRules_DetectPersonalInfo(string password, string? userName, string? email, bool expected)
-    {
+    public void PasswordRules_DetectPersonalInfo(string password, string? userName, string? email, bool expected) =>
         Assert.Equal(expected, PasswordRules.ContainsPersonalInfo(password, userName, email));
-    }
 
     [Fact]
-    public void AuthResult_FailureWithoutError_Throws()
-    {
+    public void AuthResult_FailureWithoutError_Throws() =>
         Assert.Throws<ArgumentException>(() => AuthResult.Failure<bool>(AuthError.None));
-    }
 }
