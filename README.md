@@ -86,6 +86,21 @@ Secrets (JWT signing key, production connection string, default admin credential
 repository. In development they are provided with [user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets);
 in other environments with environment variables (e.g. `ConnectionStrings__DefaultConnection`, `SeedAdmin__Password`).
 
+The API refuses to start without a JWT signing key of at least 32 bytes. Generate a random one:
+
+```bash
+cd src/TaskManagement.Api
+dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -base64 48)"
+```
+
+```powershell
+# PowerShell alternative
+$key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+dotnet user-secrets set "Jwt:SigningKey" $key
+```
+
+In other environments set `Jwt__SigningKey` as an environment variable or from a secret store.
+
 The default admin is created once at startup, only if no admin exists yet:
 
 ```bash
@@ -113,6 +128,37 @@ Alternatively, generate an idempotent SQL script and run it with your database t
 ```bash
 dotnet ef migrations script --idempotent --project src/TaskManagement.Infrastructure --startup-project src/TaskManagement.Api --output migrate.sql
 ```
+
+#### Authentication
+
+| Endpoint | Auth | Description |
+|---|---|---|
+| `POST /api/v1/auth/register` | anonymous | Creates an account. The role is always `User`, even if the request asks for another one. |
+| `POST /api/v1/auth/login` | anonymous | Accepts user name or e-mail. Returns a 15-minute access token and sets the refresh token cookie. |
+| `POST /api/v1/auth/refresh` | refresh cookie | Rotates the refresh token and returns a new access token. |
+| `POST /api/v1/auth/logout` | refresh cookie | Revokes the session and clears the cookie. |
+| `POST /api/v1/auth/change-password` | access token | Changes the password and logs out every session. |
+
+Security design:
+
+- **Access token**: HS256 JWT, 15 minutes. The signature, issuer, audience and lifetime are always validated, only
+  HS256 is accepted (no `alg: none`), and the token carries only the user id, user name and role. The frontend keeps
+  it in memory and sends it as `Authorization: Bearer <token>`.
+- **Refresh token**: 512-bit random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to
+  `/api/v1/auth`. Only its SHA-256 hash is stored. Every refresh rotates it. Reusing a rotated token revokes the
+  whole session. A session lasts at most 7 days, and rotation does not extend it.
+- **CSRF**: refresh and logout also require the `X-Requested-With: XMLHttpRequest` header. Browsers only send it
+  cross-origin after a CORS preflight, and CORS allows only the configured frontend origins.
+- **Brute force**: 5 failed logins lock the account for 15 minutes, and the counter is updated atomically.
+  Login, register and change-password are limited to 5 requests per minute per IP. Every failure returns the
+  same message, and unknown accounts take as long to check as real ones.
+- **Passwords**: 12–128 characters, at least 4 different characters, not a common password and not containing
+  the user name or e-mail. They are hashed with PBKDF2 (ASP.NET Core Identity hasher).
+- **Secure by default**: a fallback authorization policy requires a logged-in user on every endpoint that is not
+  explicitly anonymous.
+
+In development, Swagger UI (`/swagger`) has an **Authorize** button: log in with `POST /api/v1/auth/login` and paste
+the `accessToken`.
 
 ### Frontend
 

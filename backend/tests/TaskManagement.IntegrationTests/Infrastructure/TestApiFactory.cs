@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -34,6 +35,9 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
     public string ConnectionString { get; } = TestDatabase.CreateConnectionString();
 
+    /// <summary>Random JWT signing key per factory, so no real key is ever stored in the repository.</summary>
+    public string JwtSigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -45,6 +49,12 @@ public class TestApiFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting($"SeedAdmin:{key}", string.Empty);
         }
+
+        builder.UseSetting("Jwt:SigningKey", JwtSigningKey);
+
+        // Auth tests send many logins from the same address; the auth limit itself is tested with its own factory.
+        builder.UseSetting("RateLimiting:AuthPermitLimit", "1000");
+        builder.UseSetting("RateLimiting:GlobalPermitLimit", "10000");
 
         foreach (var (key, value) in _settings)
         {
@@ -76,6 +86,28 @@ public sealed class LowRateLimitApiFactory() : TestApiFactory(new Dictionary<str
     ["Cors:AllowedOrigins:0"] = AllowedOrigin,
     ["RateLimiting:GlobalPermitLimit"] = "2",
     ["RateLimiting:GlobalWindowSeconds"] = "60",
+});
+
+/// <summary>Factory with a very small limit on the authentication endpoints (brute-force protection).</summary>
+public sealed class LowAuthRateLimitApiFactory() : TestApiFactory(new Dictionary<string, string?>
+{
+    ["Cors:AllowedOrigins:0"] = AllowedOrigin,
+    ["RateLimiting:AuthPermitLimit"] = "3",
+    ["RateLimiting:AuthWindowSeconds"] = "60",
+});
+
+/// <summary>Factory whose JWT signing key is too short: the application must refuse to start.</summary>
+public sealed class WeakJwtKeyApiFactory() : TestApiFactory(new Dictionary<string, string?>
+{
+    ["Cors:AllowedOrigins:0"] = AllowedOrigin,
+    ["Jwt:SigningKey"] = "too-short-key",
+});
+
+/// <summary>Factory without a JWT signing key: the application must refuse to start.</summary>
+public sealed class MissingJwtKeyApiFactory() : TestApiFactory(new Dictionary<string, string?>
+{
+    ["Cors:AllowedOrigins:0"] = AllowedOrigin,
+    ["Jwt:SigningKey"] = string.Empty,
 });
 
 /// <summary>
