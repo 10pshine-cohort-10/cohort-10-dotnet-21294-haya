@@ -165,7 +165,13 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         switch (result.Error)
         {
             case AuthError.None:
-                RefreshTokenCookie.Delete(Response);
+                // Only clear the browser's refresh cookie if it belongs to this user. Another account may have
+                // signed in later in the same browser; its cookie (and session) must not be touched.
+                if (await _authService.IsRefreshTokenOwnedByAsync(RefreshTokenCookie.Read(Request), userId, cancellationToken))
+                {
+                    RefreshTokenCookie.Delete(Response);
+                }
+
                 return NoContent();
             case AuthError.IncorrectCurrentPassword:
                 return FieldError("currentPassword", "Current password is incorrect.");
