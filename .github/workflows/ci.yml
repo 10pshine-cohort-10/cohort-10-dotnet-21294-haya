@@ -160,3 +160,59 @@ jobs:
             echo "::error::High or critical vulnerable packages found."
             exit 1
           fi
+
+  frontend:
+    name: Frontend (lint, test, build, audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check for frontend
+        id: detect
+        working-directory: .
+        run: |
+          if [ -f frontend/package-lock.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::frontend/package-lock.json not found - frontend steps skipped."
+          fi
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install (exact versions from the lock file, no install scripts)
+        if: steps.detect.outputs.exists == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Check formatting
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run format:check
+
+      - name: Lint
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run lint
+
+      - name: Test with coverage
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run test:coverage
+
+      - name: Build
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run build
+
+      - name: Audit dependencies
+        if: steps.detect.outputs.exists == 'true'
+        run: npm audit --audit-level=high

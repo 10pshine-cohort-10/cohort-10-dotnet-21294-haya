@@ -20,6 +20,32 @@ updates:
           - "coverlet*"
           - "Microsoft.NET.Test.Sdk"
 
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    target-branch: "main"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+      tooling:
+        patterns:
+          - "eslint*"
+          - "@eslint/*"
+          - "typescript-eslint"
+          - "prettier"
+          - "vite"
+          - "vitest"
+          - "@vitest/*"
+          - "@vitejs/*"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "main"
