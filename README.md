@@ -23,7 +23,7 @@ A web-based task management system where users organize and track their tasks.
 | Database | SQL Server + Entity Framework Core (Code First, migrations) |
 | Frontend | React (Vite + TypeScript) |
 | Logging | Serilog |
-| Testing | xUnit |
+| Testing | xUnit (backend), Vitest + React Testing Library (frontend) |
 | Code quality | SonarCloud (C#, JavaScript/TypeScript), CodeRabbit PR reviews |
 | CI | GitHub Actions |
 
@@ -34,7 +34,7 @@ backend/
   TaskManagement.slnx
   src/      -> API, application, domain and infrastructure projects
   tests/    -> unit and integration tests
-frontend/   -> React app (added in a later phase)
+frontend/   -> React app (Vite + TypeScript)
 .github/    -> CI workflow, Dependabot, PR template
 ```
 
@@ -217,7 +217,40 @@ Task list query: `search`, `status`, `priority`, `categoryId`, `assignedToId`, `
 
 ### Frontend
 
-Setup instructions will be added together with the frontend.
+```bash
+cd frontend
+npm ci                       # exact versions from package-lock.json
+npm run dev                  # http://localhost:5173
+```
+
+Start the API first with the `https` launch profile (`dotnet run --project src/TaskManagement.Api --launch-profile https`
+from `backend`). The Vite dev server forwards every `/api` request to `https://localhost:7121` (change it with
+`API_PROXY_TARGET`, see `frontend/.env.example`), so the browser only talks to one origin: no CORS and the
+`SameSite=Strict` refresh cookie works.
+
+| Command | What it does |
+|---|---|
+| `npm run lint` | ESLint (strict TypeScript rules, React hooks rules), no warnings allowed |
+| `npm run format:check` | Prettier check (`npm run format` fixes it) |
+| `npm test` / `npm run test:coverage` | Vitest + React Testing Library, API mocked at the `fetch` level |
+| `npm run build` | Type check and production build into `dist/` |
+
+Screens: sign in / sign up, dashboard (status counts, progress, upcoming and recent tasks), task list (search,
+filters, sorting and paging done by the API, kept in the URL so views can be shared), task detail (status
+change, edit, delete), new/edit task form, profile with password change, and for admins the users page
+(search, make admin / make member) and the categories page. Light and dark themes follow the system setting,
+and every page works on phones.
+
+Frontend security:
+
+- The **access token lives only in memory**; after a reload the session is restored from the HttpOnly refresh
+  cookie. Parallel `401` responses share **one** refresh call, because every refresh rotates the cookie.
+- Refresh and logout send the `X-Requested-With` header the API requires.
+- Post-login redirects only accept in-app paths (no open redirect).
+- All user content is rendered as text by React; there is no `dangerouslySetInnerHTML` and the production
+  CSP allows only `'self'` (no inline scripts or styles).
+- Route guards and hidden buttons are only for convenience; the API enforces every rule.
+- Forms validate with zod using the same limits as the API, and API field errors are shown on the right field.
 
 ## Branching and workflow
 
