@@ -72,4 +72,8 @@ internal static partial class InfrastructureLog
         Message = "Role change by {ActorUserId} for user {TargetUserId} rejected: {Reason}")]
     public static partial void RoleChangeRejected(
         ILogger logger, Guid actorUserId, Guid targetUserId, RoleChangeOutcome reason);
+
+    [LoggerMessage(EventId = 2112, Level = LogLevel.Warning,
+        Message = "Login for user {UserId} from {ClientIp} rejected: the password or lockout changed during the login")]
+    public static partial void LoginRejectedCredentialsChanged(ILogger logger, Guid userId, string clientIp);
 }

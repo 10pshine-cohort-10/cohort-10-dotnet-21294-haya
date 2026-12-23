@@ -88,15 +88,16 @@ in other environments with environment variables (e.g. `ConnectionStrings__Defau
 
 The API refuses to start without a JWT signing key of at least 32 bytes. Generate a random one:
 
+Run these from the `backend` folder:
+
 ```bash
-cd src/TaskManagement.Api
-dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -base64 48)"
+dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -base64 48)" --project src/TaskManagement.Api
 ```
 
 ```powershell
 # PowerShell alternative
 $key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-dotnet user-secrets set "Jwt:SigningKey" $key
+dotnet user-secrets set "Jwt:SigningKey" $key --project src/TaskManagement.Api
 ```
 
 In other environments set `Jwt__SigningKey` as an environment variable or from a secret store.
@@ -104,11 +105,10 @@ In other environments set `Jwt__SigningKey` as an environment variable or from a
 The default admin is created once at startup, only if no admin exists yet:
 
 ```bash
-cd src/TaskManagement.Api
-dotnet user-secrets set "SeedAdmin:FullName" "Administrator"
-dotnet user-secrets set "SeedAdmin:Email" "admin@example.com"
-dotnet user-secrets set "SeedAdmin:UserName" "admin"
-dotnet user-secrets set "SeedAdmin:Password" "<a strong password, at least 12 characters>"
+dotnet user-secrets set "SeedAdmin:FullName" "Administrator" --project src/TaskManagement.Api
+dotnet user-secrets set "SeedAdmin:Email" "admin@example.com" --project src/TaskManagement.Api
+dotnet user-secrets set "SeedAdmin:UserName" "admin" --project src/TaskManagement.Api
+dotnet user-secrets set "SeedAdmin:Password" "<a strong password, 12-128 characters>" --project src/TaskManagement.Api
 ```
 
 Production connection strings must use `Encrypt=True`; production does not apply migrations at startup
@@ -137,7 +137,7 @@ dotnet ef migrations script --idempotent --project src/TaskManagement.Infrastruc
 | `POST /api/v1/auth/login` | anonymous | Accepts user name or e-mail. Returns a 15-minute access token and sets the refresh token cookie. |
 | `POST /api/v1/auth/refresh` | refresh cookie | Rotates the refresh token and returns a new access token. |
 | `POST /api/v1/auth/logout` | refresh cookie | Revokes the session and clears the cookie. |
-| `POST /api/v1/auth/change-password` | access token | Changes the password and logs out every session. |
+| `POST /api/v1/auth/change-password` | access token | Changes the password and revokes every refresh session. Access tokens that were already issued stay valid until they expire (at most 15 minutes, plus 30 seconds clock skew). |
 
 Security design:
 
@@ -147,6 +147,10 @@ Security design:
 - **Refresh token**: 512-bit random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to
   `/api/v1/auth`. Only its SHA-256 hash is stored. Every refresh rotates it. Reusing a rotated token revokes the
   whole session. A session lasts at most 7 days, and rotation does not extend it.
+- **Race-safe sessions**: login, refresh, logout and password change each run in one transaction that first locks
+  the user's row. So they never interleave for the same user: a login checked against an old password cannot
+  keep a session after a password change, and a token created by a refresh is revoked by a logout or reuse
+  detection that runs at the same moment.
 - **CSRF**: refresh and logout also require the `X-Requested-With: XMLHttpRequest` header. Browsers only send it
   cross-origin after a CORS preflight, and CORS allows only the configured frontend origins.
 - **Brute force**: 5 failed logins lock the account for 15 minutes, and the counter is updated atomically.

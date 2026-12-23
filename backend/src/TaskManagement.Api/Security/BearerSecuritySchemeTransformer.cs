@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -23,10 +24,31 @@ internal sealed class BearerSecuritySchemeTransformer : IOpenApiDocumentTransfor
             Description = "Paste the accessToken returned by POST /api/v1/auth/login.",
         };
 
-        document.Security ??= [];
-        document.Security.Add(new OpenApiSecurityRequirement
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Marks every operation as needing the bearer token, except actions with [AllowAnonymous]
+/// (register, login, refresh, logout), so the document matches the real authorization rules.
+/// </summary>
+internal sealed class BearerSecurityRequirementTransformer : IOpenApiOperationTransformer
+{
+    public Task TransformAsync(
+        OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
         {
-            [new OpenApiSecuritySchemeReference(SchemeName, document)] = [],
+            return Task.CompletedTask;
+        }
+
+        operation.Security ??= [];
+        operation.Security.Add(new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference(BearerSecuritySchemeTransformer.SchemeName, context.Document)] = [],
         });
 
         return Task.CompletedTask;
