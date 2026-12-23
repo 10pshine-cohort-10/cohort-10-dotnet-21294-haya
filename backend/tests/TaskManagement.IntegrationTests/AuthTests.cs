@@ -382,6 +382,36 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task ChangePassword_ClearsTheCallersOwnRefreshCookie()
+    {
+        var (userName, _, password) = await RegisterAsync();
+        var login = await LoginAsync(userName, password);
+        var refreshToken = GetRefreshCookie(login).Value.ToString();
+
+        var response = await ChangePasswordAsync(
+            await AccessTokenAsync(login), password, "Brand-New-Secret-Phrase-7", refreshToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.True(GetRefreshCookie(response).Expires < DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task ChangePassword_KeepsAnotherAccountsCookieInTheSameBrowser()
+    {
+        // Tab 1 still holds A's access token; tab 2 signed in as B, so the shared cookie slot holds B's token.
+        var (userA, _, passwordA) = await RegisterAsync();
+        var (userB, _, passwordB) = await RegisterAsync();
+        var accessA = await AccessTokenAsync(await LoginAsync(userA, passwordA));
+        var cookieB = GetRefreshCookie(await LoginAsync(userB, passwordB)).Value.ToString();
+
+        var response = await ChangePasswordAsync(accessA, passwordA, "Brand-New-Secret-Phrase-7", cookieB);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.OK, (await PostWithCookieAsync("/api/v1/auth/refresh", cookieB)).StatusCode);
+    }
+
+    [Fact]
     public async Task ChangePassword_WithWrongCurrentPassword_Returns400()
     {
         var (userName, _, password) = await RegisterAsync();
@@ -458,13 +488,19 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
         return await _client.SendAsync(request);
     }
 
-    private async Task<HttpResponseMessage> ChangePasswordAsync(string accessToken, string currentPassword, string newPassword)
+    private async Task<HttpResponseMessage> ChangePasswordAsync(
+        string accessToken, string currentPassword, string newPassword, string? refreshToken = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/change-password")
         {
             Content = JsonContent.Create(new { currentPassword, newPassword }),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (refreshToken is not null)
+        {
+            request.Headers.Add("Cookie", $"{CookieName}={refreshToken}");
+        }
+
         return await _client.SendAsync(request);
     }
 
