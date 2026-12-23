@@ -160,6 +160,24 @@ Security design:
 In development, Swagger UI (`/swagger`) has an **Authorize** button: log in with `POST /api/v1/auth/login` and paste
 the `accessToken`.
 
+#### Users and admin
+
+| Endpoint | Access | What it does |
+|---|---|---|
+| `GET /api/v1/users/me` | access token | Returns your own profile. The id always comes from the token. |
+| `GET /api/v1/users?search=&page=1&pageSize=20` | Admin | Lists active users. Search matches part of the name, user name or e-mail. `pageSize` is at most 100. |
+| `PATCH /api/v1/users/{id}/role` | Admin | Body `{ "role": "Admin" }` or `{ "role": "User" }`. Promotes or demotes a user. |
+
+- **Admin check on every request**: the `AdminOnly` policy needs the Admin role in the access token **and** in the
+  database. A demoted admin loses access at once, even though the old token is still valid for up to 15 minutes.
+- **At least one admin**: admins cannot change their own role, and a role change runs in a serializable
+  transaction that checks the caller is still an admin. So two admins demoting each other at the same time
+  cannot leave the system without an admin.
+- **Search is safe**: search and paging run in SQL Server as parameterized queries. Characters such as `%`, `_`
+  and `'` are matched as plain text.
+- **Audit**: every role change is logged with the admin's id, the user's id and the old and new role, and the
+  user's `UpdatedBy` / `UpdatedAt` fields are set.
+
 ### Frontend
 
 Setup instructions will be added together with the frontend.

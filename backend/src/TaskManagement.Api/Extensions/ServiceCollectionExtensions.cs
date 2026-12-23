@@ -90,7 +90,11 @@ public static class ServiceCollectionExtensions
 
         // Secure by default: every endpoint requires a logged-in user unless it is explicitly [AllowAnonymous].
         services.AddAuthorizationBuilder()
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(AuthorizationPolicies.AdminOnly, AuthorizationPolicies.CreateAdminOnlyPolicy());
+
+        // Scoped: the handler reads the database through the request's DbContext.
+        services.AddScoped<IAuthorizationHandler, ActiveAdminHandler>();
 
         return services;
     }
