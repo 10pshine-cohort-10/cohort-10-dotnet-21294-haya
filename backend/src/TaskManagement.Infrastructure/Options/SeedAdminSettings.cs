@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
+using TaskManagement.Application.Auth;
 using TaskManagement.Domain.Entities;
 
 namespace TaskManagement.Infrastructure.Options;
@@ -55,16 +57,22 @@ public sealed class SeedAdminSettings : IValidatableObject
             yield return new ValidationResult("SeedAdmin:FullName is too long.", [nameof(FullName)]);
         }
 
-        if (UserName!.Length > User.UserNameMaxLength)
+        // Same rules as registration: no '@' means a user name can never equal another account's e-mail,
+        // so a login value always matches at most one account.
+        if (UserName!.Length is < User.UserNameMinLength or > User.UserNameMaxLength
+            || !Regex.IsMatch(UserName, User.UserNamePattern, RegexOptions.None, TimeSpan.FromSeconds(1)))
         {
-            yield return new ValidationResult("SeedAdmin:UserName is too long.", [nameof(UserName)]);
+            yield return new ValidationResult(
+                $"SeedAdmin:UserName must be {User.UserNameMinLength}-{User.UserNameMaxLength} characters: letters, digits, '.', '_' or '-'.",
+                [nameof(UserName)]);
         }
 
-        if (Password!.Length < MinPasswordLength)
+        if (Password!.Length is < MinPasswordLength or > PasswordRules.MaxLength)
         {
+            // Same length limits as the login form, so the seeded admin can always log in and change the password.
             // The value itself is never included in the message.
             yield return new ValidationResult(
-                $"SeedAdmin:Password must be at least {MinPasswordLength} characters.",
+                $"SeedAdmin:Password must be {MinPasswordLength}-{PasswordRules.MaxLength} characters.",
                 [nameof(Password)]);
         }
     }
