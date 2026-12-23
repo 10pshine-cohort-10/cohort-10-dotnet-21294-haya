@@ -6,7 +6,7 @@ public static class HttpContextExtensions
 {
     /// <summary>
     /// Client IP used for rate limiting and audit logs.
-    /// Forwarded headers are not trusted here; a reverse proxy must be configured explicitly before deployment.
+    /// Forwarded headers are only applied for proxies listed in the "ReverseProxy" configuration section.
     /// </summary>
     public static string GetClientIp(this HttpContext context)
     {

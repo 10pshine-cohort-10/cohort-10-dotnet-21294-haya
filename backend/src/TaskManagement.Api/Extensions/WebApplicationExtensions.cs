@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Serilog;
 using TaskManagement.Api.Middleware;
 using TaskManagement.Api.Options;
@@ -11,6 +12,14 @@ public static class WebApplicationExtensions
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
+        // Behind a configured reverse proxy, take the client IP and scheme from its headers before anything
+        // (logging, rate limiting, HTTPS redirection) reads them. The middleware is skipped when no proxy is
+        // configured, because with empty proxy lists ASP.NET Core would accept forwarded headers from anyone.
+        if (app.Services.GetRequiredService<IOptions<ReverseProxySettings>>().Value.IsEnabled)
+        {
+            app.UseForwardedHeaders();
+        }
 
         // Order matters: headers and correlation id first so that every response
         // (including errors) gets them and every log line carries the correlation id.

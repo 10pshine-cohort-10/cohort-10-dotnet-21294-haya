@@ -1,7 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -10,6 +15,7 @@ using TaskManagement.Api.ErrorHandling;
 using TaskManagement.Api.Logging;
 using TaskManagement.Api.Options;
 using TaskManagement.Api.Security;
+using TaskManagement.Application;
 using TaskManagement.Application.Abstractions;
 using TaskManagement.Infrastructure;
 
@@ -54,21 +60,48 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddControllers();
-        services.AddOpenApi();
+        services.AddControllers()
+            .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        services.AddOpenApi(options =>
+        {
+            options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+            options.AddOperationTransformer<BearerSecurityRequirementTransformer>();
+        });
         services.AddHealthChecks();
 
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+        services.AddApplication();
         services.AddInfrastructure();
 
         services.AddApiProblemDetails();
         services.AddApiCors(configuration);
         services.AddApiRateLimiting(configuration);
+        services.AddApiForwardedHeaders();
 
-        // Authentication schemes (JWT) and the authenticated-user fallback policy are added in the auth phase.
-        services.AddAuthentication();
-        services.AddAuthorization();
+        services.AddApiAuthentication();
+
+        return services;
+    }
+
+    private static IServiceCollection AddApiAuthentication(this IServiceCollection services)
+    {
+        services.AddOptions<JwtSettings>()
+            .BindConfiguration(JwtSettings.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
+        services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+
+        // Secure by default: every endpoint requires a logged-in user unless it is explicitly [AllowAnonymous].
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(AuthorizationPolicies.AdminOnly, AuthorizationPolicies.CreateAdminOnlyPolicy());
+
+        // Scoped: the handler reads the database through the request's DbContext.
+        services.AddScoped<IAuthorizationHandler, ActiveAdminHandler>();
 
         return services;
     }
@@ -95,6 +128,37 @@ public static class ServiceCollectionExtensions
         // Must be registered after AddProblemDetails/AddControllers: used only when the built-in writers decline.
         services.AddSingleton<IProblemDetailsWriter, JsonFallbackProblemDetailsWriter>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
+        return services;
+    }
+
+    internal static IServiceCollection AddApiForwardedHeaders(this IServiceCollection services)
+    {
+        services.AddOptions<ReverseProxySettings>()
+            .BindConfiguration(ReverseProxySettings.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IOptions<ReverseProxySettings>>((options, proxySettings) =>
+            {
+                var settings = proxySettings.Value;
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                // Only the configured proxy is trusted (the framework default would trust loopback),
+                // and only its own entry is read, so a client cannot prepend a fake address.
+                options.KnownProxies.Clear();
+                options.KnownIPNetworks.Clear();
+                options.ForwardLimit = 1;
+                foreach (var proxy in settings.KnownProxies)
+                {
+                    options.KnownProxies.Add(IPAddress.Parse(proxy));
+                }
+
+                foreach (var network in settings.KnownNetworks)
+                {
+                    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+                }
+            });
+
         return services;
     }
 
@@ -135,6 +199,14 @@ public static class ServiceCollectionExtensions
                 return RateLimitPartition.GetFixedWindowLimiter(
                     httpContext.GetClientIp(),
                     _ => CreateFixedWindow(settings.AuthPermitLimit, settings.AuthWindowSeconds));
+            });
+
+            options.AddPolicy(RateLimitPolicies.Session, httpContext =>
+            {
+                var settings = GetRateLimitingSettings(httpContext);
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.GetClientIp(),
+                    _ => CreateFixedWindow(settings.SessionPermitLimit, settings.SessionWindowSeconds));
             });
 
             options.OnRejected = WriteRateLimitRejectionAsync;
