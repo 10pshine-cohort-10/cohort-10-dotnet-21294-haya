@@ -353,6 +353,19 @@ internal sealed class AuthService(
         return AuthResult.Success<bool>(true);
     }
 
+    public async Task<bool> IsRefreshTokenOwnedByAsync(
+        string? refreshToken, Guid userId, CancellationToken cancellationToken)
+    {
+        if (!IsPlausibleToken(refreshToken))
+        {
+            return false;
+        }
+
+        var tokenHash = RefreshTokenGenerator.Hash(refreshToken);
+        return await _dbContext.RefreshTokens
+            .AnyAsync(r => r.TokenHash == tokenHash && r.UserId == userId, cancellationToken);
+    }
+
     private static bool IsLockedOut(User user, DateTimeOffset now) => user.LockoutEnd is { } end && end > now;
 
     private static bool IsPlausibleToken([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? token) =>
@@ -364,34 +377,36 @@ internal sealed class AuthService(
     private static UserProfile ToProfile(User user) =>
         new(user.Id, user.FullName, user.Email, user.UserName, user.Role);
 
-    /// <summary>Increments the counter in one statement and locks the account when the limit is reached.</summary>
+    /// <summary>
+    /// Counts a failed attempt and, when the limit is reached, locks the account, all in one UPDATE statement.
+    /// SQL Server evaluates every SET expression against the old row, so the counter and the lockout can never
+    /// be left half-applied (for example by a crash between two statements).
+    /// </summary>
     private async Task<int> RegisterFailedAttemptAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var max = _settings.MaxFailedAccessAttempts;
+        var lockoutEnd = now.AddMinutes(_settings.LockoutMinutes);
+
         await _dbContext.Users
             .Where(u => u.Id == userId)
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(u => u.AccessFailedCount, u => u.AccessFailedCount + 1),
-                cancellationToken);
-
-        var lockoutEnd = now.AddMinutes(_settings.LockoutMinutes);
-        var lockedOut = await _dbContext.Users
-            .Where(u => u.Id == userId && u.AccessFailedCount >= _settings.MaxFailedAccessAttempts)
-            .ExecuteUpdateAsync(
                 setters => setters
-                    .SetProperty(u => u.LockoutEnd, lockoutEnd)
-                    .SetProperty(u => u.AccessFailedCount, 0),
+                    .SetProperty(u => u.AccessFailedCount, u => u.AccessFailedCount + 1 >= max ? 0 : u.AccessFailedCount + 1)
+                    .SetProperty(u => u.LockoutEnd, u => u.AccessFailedCount + 1 >= max ? lockoutEnd : u.LockoutEnd),
                 cancellationToken);
 
-        if (lockedOut > 0)
+        var state = await _dbContext.Users
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.AccessFailedCount, u.LockoutEnd })
+            .SingleAsync(cancellationToken);
+
+        if (state.LockoutEnd == lockoutEnd)
         {
             InfrastructureLog.AccountLockedOut(_logger, userId, lockoutEnd);
-            return _settings.MaxFailedAccessAttempts;
+            return max;
         }
 
-        return await _dbContext.Users
-            .Where(u => u.Id == userId)
-            .Select(u => u.AccessFailedCount)
-            .SingleAsync(cancellationToken);
+        return state.AccessFailedCount;
     }
 
     private async Task RevokeFamilyAsync(
