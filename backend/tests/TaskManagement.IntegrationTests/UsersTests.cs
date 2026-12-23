@@ -129,6 +129,17 @@ public class UsersTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task List_FindsUsersByFullName_IgnoringCase()
+    {
+        var admin = await factory.SeedAsync(UserRole.Admin);
+        var marker = Guid.NewGuid().ToString("N")[..10];
+        await factory.SeedAsync(fullName: $"Ada Lovelace{marker.ToUpperInvariant()}");
+        var client = factory.CreateClientFor(admin);
+
+        Assert.Equal(1, await CountAsync(client, $"lovelace{marker.ToLowerInvariant()}"));
+    }
+
+    [Fact]
     public async Task List_ExcludesDeletedUsers()
     {
         var admin = await factory.SeedAsync(UserRole.Admin);
