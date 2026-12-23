@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using TaskManagement.Application.Common;
 using TaskManagement.Application.Tasks;
@@ -85,26 +86,71 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (await FindActorAsync(actorId, cancellationToken) is not { } actor)
-        {
-            return OperationResult.Failure<TaskDto>(OperationError.Forbidden);
-        }
+        var taskId = Guid.NewGuid();
+        var result = await InActorTransactionAsync(
+            actorId,
+            (actor, ct) => CreateCoreAsync(actor, taskId, request, ct),
+            async ct => await _dbContext.Tasks.AsNoTracking().AnyAsync(t => t.Id == taskId, ct),
+            cancellationToken);
 
+        return result.Succeeded
+            ? await GetAsync(actorId, taskId, cancellationToken)
+            : OperationResult.Failure<TaskDto>(result.Error);
+    }
+
+    public async Task<OperationResult<TaskDto>> UpdateAsync(
+        Guid actorId, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await InActorTransactionAsync(
+            actorId, (actor, ct) => UpdateCoreAsync(actor, taskId, request, ct), wasCommitted: null, cancellationToken);
+
+        // The edit is committed at this point. Reading it back uses the caller's role at this moment, so an
+        // admin demoted in the meantime gets 404 for a task they no longer may see, as for any other read.
+        return result.Succeeded
+            ? await GetAsync(actorId, taskId, cancellationToken)
+            : OperationResult.Failure<TaskDto>(result.Error);
+    }
+
+    public async Task<OperationResult<TaskDto>> UpdateStatusAsync(
+        Guid actorId, Guid taskId, UpdateTaskStatusRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await InActorTransactionAsync(
+            actorId, (actor, ct) => UpdateStatusCoreAsync(actor, taskId, request, ct), wasCommitted: null, cancellationToken);
+
+        return result.Succeeded
+            ? await GetAsync(actorId, taskId, cancellationToken)
+            : OperationResult.Failure<TaskDto>(result.Error);
+    }
+
+    public Task<OperationResult<bool>> DeleteAsync(Guid actorId, Guid taskId, CancellationToken cancellationToken) =>
+        InActorTransactionAsync(
+            actorId,
+            (actor, ct) => DeleteCoreAsync(actor, taskId, ct),
+            async ct => await _dbContext.Tasks.IgnoreQueryFilters().AsNoTracking().AnyAsync(t => t.Id == taskId && t.IsDeleted, ct),
+            cancellationToken);
+
+    private async Task<OperationResult<bool>> CreateCoreAsync(
+        Actor actor, Guid taskId, CreateTaskRequest request, CancellationToken cancellationToken)
+    {
         // Only admins assign tasks to other people.
         if (!actor.IsAdmin && request.AssignedToId is { } assignee && assignee != actor.Id)
         {
-            return OperationResult.Failure<TaskDto>(OperationError.Forbidden);
+            return OperationResult.Failure<bool>(OperationError.Forbidden);
         }
 
         var referenceError = await ValidateReferencesAsync(request.CategoryId, request.AssignedToId, cancellationToken);
         if (referenceError != OperationError.None)
         {
-            return OperationResult.Failure<TaskDto>(referenceError);
+            return OperationResult.Failure<bool>(referenceError);
         }
 
         var task = new TaskItem
         {
-            Id = Guid.NewGuid(),
+            Id = taskId,
             Title = request.Title.Trim(),
             Description = NormalizeDescription(request.Description),
             Status = request.Status ?? TaskItemStatus.Pending,
@@ -118,25 +164,23 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         InfrastructureLog.TaskCreated(_logger, task.Id, actor.Id);
-        return await GetAsync(actor.Id, task.Id, cancellationToken);
+        return OperationResult.Success(true);
     }
 
-    public async Task<OperationResult<TaskDto>> UpdateAsync(
-        Guid actorId, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken)
+    private async Task<OperationResult<bool>> UpdateCoreAsync(
+        Actor actor, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var (actor, task, error) = await LoadForChangeAsync(actorId, taskId, cancellationToken);
+        var (task, error) = await LoadForChangeAsync(actor, taskId, cancellationToken);
         if (error != OperationError.None)
         {
-            return OperationResult.Failure<TaskDto>(error);
+            return OperationResult.Failure<bool>(error);
         }
 
         // Full edit: owner or admin. An assignee may only change the status (UpdateStatusAsync).
         // Only admins may change who the task is assigned to.
-        if (!actor!.IsAdmin && (task!.CreatedById != actor.Id || request.AssignedToId != task.AssignedToId))
+        if (!actor.IsAdmin && (task!.CreatedById != actor.Id || request.AssignedToId != task.AssignedToId))
         {
-            return OperationResult.Failure<TaskDto>(OperationError.Forbidden);
+            return OperationResult.Failure<bool>(OperationError.Forbidden);
         }
 
         var referenceError = await ValidateReferencesAsync(
@@ -145,12 +189,12 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
             cancellationToken);
         if (referenceError != OperationError.None)
         {
-            return OperationResult.Failure<TaskDto>(referenceError);
+            return OperationResult.Failure<bool>(referenceError);
         }
 
         if (!UseClientRowVersion(task, request.RowVersion))
         {
-            return OperationResult.Failure<TaskDto>(OperationError.ConcurrencyConflict);
+            return OperationResult.Failure<bool>(OperationError.ConcurrencyConflict);
         }
 
         task.Title = request.Title.Trim();
@@ -163,57 +207,59 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
 
         if (!await TrySaveAsync(task, cancellationToken))
         {
-            return OperationResult.Failure<TaskDto>(OperationError.ConcurrencyConflict);
+            return OperationResult.Failure<bool>(OperationError.ConcurrencyConflict);
         }
 
         InfrastructureLog.TaskUpdated(_logger, task.Id, actor.Id);
-        return await GetAsync(actor.Id, task.Id, cancellationToken);
+        return OperationResult.Success(true);
     }
 
-    public async Task<OperationResult<TaskDto>> UpdateStatusAsync(
-        Guid actorId, Guid taskId, UpdateTaskStatusRequest request, CancellationToken cancellationToken)
+    private async Task<OperationResult<bool>> UpdateStatusCoreAsync(
+        Actor actor, Guid taskId, UpdateTaskStatusRequest request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         // Anyone who can see the task (admin, owner or assignee) may change its status.
-        var (actor, task, error) = await LoadForChangeAsync(actorId, taskId, cancellationToken);
+        var (task, error) = await LoadForChangeAsync(actor, taskId, cancellationToken);
         if (error != OperationError.None)
         {
-            return OperationResult.Failure<TaskDto>(error);
+            return OperationResult.Failure<bool>(error);
         }
 
         if (!UseClientRowVersion(task!, request.RowVersion))
         {
-            return OperationResult.Failure<TaskDto>(OperationError.ConcurrencyConflict);
+            return OperationResult.Failure<bool>(OperationError.ConcurrencyConflict);
         }
 
         var oldStatus = task!.Status;
         task.Status = request.Status!.Value;
         if (!await TrySaveAsync(task, cancellationToken))
         {
-            return OperationResult.Failure<TaskDto>(OperationError.ConcurrencyConflict);
+            return OperationResult.Failure<bool>(OperationError.ConcurrencyConflict);
         }
 
-        InfrastructureLog.TaskStatusChanged(_logger, task.Id, actor!.Id, oldStatus, task.Status);
-        return await GetAsync(actor.Id, task.Id, cancellationToken);
+        InfrastructureLog.TaskStatusChanged(_logger, task.Id, actor.Id, oldStatus, task.Status);
+        return OperationResult.Success(true);
     }
 
-    public async Task<OperationResult<bool>> DeleteAsync(Guid actorId, Guid taskId, CancellationToken cancellationToken)
+    private async Task<OperationResult<bool>> DeleteCoreAsync(Actor actor, Guid taskId, CancellationToken cancellationToken)
     {
-        var (actor, task, error) = await LoadForChangeAsync(actorId, taskId, cancellationToken);
+        var (task, error) = await LoadForChangeAsync(actor, taskId, cancellationToken);
         if (error != OperationError.None)
         {
             return OperationResult.Failure<bool>(error);
         }
 
-        if (!actor!.IsAdmin && task!.CreatedById != actor.Id)
+        if (!actor.IsAdmin && task!.CreatedById != actor.Id)
         {
             return OperationResult.Failure<bool>(OperationError.Forbidden);
         }
 
-        // The audit interceptor turns this into a soft delete (IsDeleted, DeletedAt, DeletedBy).
+        // The audit interceptor turns this into a soft delete (IsDeleted, DeletedAt, DeletedBy). The row version
+        // loaded above is checked by the UPDATE, so a change made in between gives 409 instead of being hidden.
         _dbContext.Tasks.Remove(task!);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (!await TrySaveAsync(task!, cancellationToken))
+        {
+            return OperationResult.Failure<bool>(OperationError.ConcurrencyConflict);
+        }
 
         InfrastructureLog.TaskDeleted(_logger, task!.Id, actor.Id);
         return OperationResult.Success(true);
@@ -336,6 +382,15 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
 
     private async Task<bool> TrySaveAsync(TaskItem task, CancellationToken cancellationToken)
     {
+        var entry = _dbContext.Entry(task);
+        if (entry.State == EntityState.Unchanged)
+        {
+            // Nothing changed, so EF Core would send no UPDATE and could not notice a competing change made after
+            // the row was loaded. Marking one column forces "UPDATE ... WHERE RowVersion = @expected"; the cost
+            // is that UpdatedAt/UpdatedBy are stamped for a save that changed nothing.
+            entry.Property(t => t.Title).IsModified = true;
+        }
+
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -365,26 +420,77 @@ internal sealed class TaskService(AppDbContext dbContext, ILogger<TaskService> l
             .Select(u => new Actor(u.Id, u.Role == UserRole.Admin))
             .SingleOrDefaultAsync(cancellationToken)!;
 
-    private async Task<(Actor? Actor, TaskItem? Task, OperationError Error)> LoadForChangeAsync(
-        Guid actorId, Guid taskId, CancellationToken cancellationToken)
+    private async Task<(TaskItem? Task, OperationError Error)> LoadForChangeAsync(
+        Actor actor, Guid taskId, CancellationToken cancellationToken)
     {
-        if (await FindActorAsync(actorId, cancellationToken) is not { } actor)
-        {
-            return (null, null, OperationError.Forbidden);
-        }
-
         var task = await _dbContext.Tasks.SingleOrDefaultAsync(t => t.Id == taskId, cancellationToken);
         return task is null || !CanSee(actor, task)
-            ? (actor, null, OperationError.NotFound)
-            : (actor, task, OperationError.None);
+            ? (null, OperationError.NotFound)
+            : (task, OperationError.None);
     }
 
-    /// <summary>Checks that a chosen category and assignee exist and are not deleted (null means "not changed").</summary>
+    /// <summary>
+    /// Runs a change in one transaction that starts by locking the caller's user row and then reads the caller's
+    /// role. A role change for the same user waits for this transaction (or has already committed and is seen),
+    /// so an admin who is being demoted cannot finish an admin-only change after the demotion.
+    /// The transaction commits only when the work succeeds.
+    /// </summary>
+    /// <param name="wasCommitted">
+    /// Checked when a transient error happens while committing (the commit may have succeeded without the
+    /// acknowledgement arriving). Null means the work is simply run again, which then fails safely with 409.
+    /// </param>
+    private Task<OperationResult<bool>> InActorTransactionAsync(
+        Guid actorId,
+        Func<Actor, CancellationToken, Task<OperationResult<bool>>> work,
+        Func<CancellationToken, Task<bool>>? wasCommitted,
+        CancellationToken cancellationToken)
+    {
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        return strategy.ExecuteAsync(
+            actorId,
+            async (context, id, ct) =>
+            {
+                context.ChangeTracker.Clear();
+                await using var transaction = await context.Database.BeginTransactionAsync(ct);
+
+                var locked = await _dbContext.Users
+                    .Where(u => u.Id == id && !u.IsDeleted)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.Role, u => u.Role), ct);
+                if (locked == 0 || await FindActorAsync(id, ct) is not { } actor)
+                {
+                    return OperationResult.Failure<bool>(OperationError.Forbidden);
+                }
+
+                var result = await work(actor, ct);
+                if (result.Succeeded)
+                {
+                    await transaction.CommitAsync(ct);
+                }
+
+                return result;
+            },
+            async (context, _, ct) =>
+            {
+                context.ChangeTracker.Clear();
+                return wasCommitted is not null && await wasCommitted(ct)
+                    ? new ExecutionResult<OperationResult<bool>>(successful: true, OperationResult.Success(true))
+                    : new ExecutionResult<OperationResult<bool>>(successful: false, OperationResult.Success(false));
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks that a chosen category and assignee exist and are not deleted (null means "not changed").
+    /// The category row stays locked until the transaction ends, so it cannot be deleted while a task starts
+    /// using it (category deletion takes the same lock before checking for tasks).
+    /// </summary>
     private async Task<OperationError> ValidateReferencesAsync(
         Guid? categoryId, Guid? assignedToId, CancellationToken cancellationToken)
     {
         if (categoryId is { } category
-            && !await _dbContext.Categories.AnyAsync(c => c.Id == category, cancellationToken))
+            && await _dbContext.Categories
+                .Where(c => c.Id == category)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Name, c => c.Name), cancellationToken) == 0)
         {
             return OperationError.InvalidCategory;
         }
