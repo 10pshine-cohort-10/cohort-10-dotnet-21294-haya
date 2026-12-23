@@ -13,6 +13,8 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtSettings> jwtSetting
 {
     public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
 
+    private readonly IOptions<JwtSettings> _jwtSettings = jwtSettings ?? throw new ArgumentNullException(nameof(jwtSettings));
+
     public void Configure(string? name, JwtBearerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -22,7 +24,7 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtSettings> jwtSetting
             return;
         }
 
-        var settings = jwtSettings.Value;
+        var settings = _jwtSettings.Value;
 
         // Keep claim names short and predictable ("sub", "role") instead of the long legacy URIs.
         options.MapInboundClaims = false;

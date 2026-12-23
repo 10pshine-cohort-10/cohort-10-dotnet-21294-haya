@@ -6,9 +6,6 @@ namespace TaskManagement.Application.Auth;
 
 internal static class AuthValidationRules
 {
-    public const string UserNamePattern = @"\A[A-Za-z0-9._-]+\z";
-    public const int UserNameMinLength = 3;
-
     public static IRuleBuilderOptions<T, string> StrongPassword<T>(this IRuleBuilder<T, string> rule) =>
         rule
             .NotEmpty().WithMessage("Password is required.")
@@ -52,8 +49,8 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
 
         RuleFor(r => r.UserName)
             .NotEmpty().WithMessage("User name is required.")
-            .Length(AuthValidationRules.UserNameMinLength, User.UserNameMaxLength)
-            .Matches(AuthValidationRules.UserNamePattern)
+            .Length(User.UserNameMinLength, User.UserNameMaxLength)
+            .Matches(User.UserNamePattern)
             .WithMessage("User name may only contain letters, digits, '.', '_' and '-'.");
 
         RuleFor(r => r.Password)

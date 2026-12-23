@@ -73,6 +73,10 @@ internal static partial class InfrastructureLog
     public static partial void RoleChangeRejected(
         ILogger logger, Guid actorUserId, Guid targetUserId, RoleChangeOutcome reason);
 
+    [LoggerMessage(EventId = 2112, Level = LogLevel.Warning,
+        Message = "Login for user {UserId} from {ClientIp} rejected: the password or lockout changed during the login")]
+    public static partial void LoginRejectedCredentialsChanged(ILogger logger, Guid userId, string clientIp);
+
     // Task and category events (2200+). Ids only: titles and descriptions are user content and stay out of logs.
     [LoggerMessage(EventId = 2200, Level = LogLevel.Information, Message = "Task {TaskId} created by user {ActorUserId}")]
     public static partial void TaskCreated(ILogger logger, Guid taskId, Guid actorUserId);

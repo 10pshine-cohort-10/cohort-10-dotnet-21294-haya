@@ -93,10 +93,13 @@ internal sealed class AuthService(
         var ip = clientIp ?? UnknownIp;
         var login = User.Normalize(request.UserNameOrEmail);
 
-        // User names cannot contain '@', so a value matches at most one account.
-        var user = await _dbContext.Users.SingleOrDefaultAsync(
-            u => !u.IsDeleted && (u.NormalizedEmail == login || u.NormalizedUserName == login),
-            cancellationToken);
+        // User names cannot contain '@' and e-mail addresses always do, so the value is looked up in one
+        // column only and can never match two accounts.
+        var users = _dbContext.Users.AsNoTracking().Where(u => !u.IsDeleted);
+        users = login.Contains('@', StringComparison.Ordinal)
+            ? users.Where(u => u.NormalizedEmail == login)
+            : users.Where(u => u.NormalizedUserName == login);
+        var user = await users.SingleOrDefaultAsync(cancellationToken);
 
         if (user is null)
         {
@@ -122,16 +125,45 @@ internal sealed class AuthService(
             return AuthResult.Failure<AuthSession>(AuthError.InvalidCredentials);
         }
 
-        user.AccessFailedCount = 0;
-        user.LockoutEnd = null;
-        if (check == PasswordCheckResult.SuccessRehashNeeded)
-        {
-            user.PasswordHash = _passwordHasher.Hash(request.Password);
-        }
+        var verifiedHash = user.PasswordHash;
+        var storedHash = check == PasswordCheckResult.SuccessRehashNeeded
+            ? _passwordHasher.Hash(request.Password)
+            : verifiedHash;
 
-        var refreshToken = AddRefreshToken(
-            user.Id, familyId: Guid.NewGuid(), now.AddDays(_settings.RefreshTokenDays), ip, now);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var refreshToken = await InUserTransactionAsync(
+            async ct =>
+            {
+                // Locks the user row and confirms in the same statement that the password verified above is still
+                // the current one. A password change running at the same time either finishes first (then this
+                // matches no row and the login fails) or waits for this login and then revokes its session.
+                var current = await _dbContext.Users
+                    .Where(u => u.Id == user.Id
+                        && !u.IsDeleted
+                        && u.PasswordHash == verifiedHash
+                        && (u.LockoutEnd == null || u.LockoutEnd <= now))
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(u => u.AccessFailedCount, 0)
+                            .SetProperty(u => u.LockoutEnd, (DateTimeOffset?)null)
+                            .SetProperty(u => u.PasswordHash, storedHash),
+                        ct);
+                if (current == 0)
+                {
+                    return null;
+                }
+
+                var issued = AddRefreshToken(
+                    user.Id, familyId: Guid.NewGuid(), now.AddDays(_settings.RefreshTokenDays), ip, now);
+                await _dbContext.SaveChangesAsync(ct);
+                return issued;
+            },
+            cancellationToken);
+
+        if (refreshToken is null)
+        {
+            InfrastructureLog.LoginRejectedCredentialsChanged(_logger, user.Id, ip);
+            return AuthResult.Failure<AuthSession>(AuthError.InvalidCredentials);
+        }
 
         InfrastructureLog.LoginSucceeded(_logger, user.Id, ip);
         return AuthResult.Success<AuthSession>(CreateSession(user, refreshToken));
@@ -146,54 +178,78 @@ internal sealed class AuthService(
         }
 
         var tokenHash = RefreshTokenGenerator.Hash(refreshToken);
-        var stored = await _dbContext.RefreshTokens
-            .Include(r => r.User)
-            .SingleOrDefaultAsync(r => r.TokenHash == tokenHash, cancellationToken);
-        if (stored?.User is null)
+        var owner = await _dbContext.RefreshTokens
+            .AsNoTracking()
+            .Where(r => r.TokenHash == tokenHash)
+            .Select(r => (Guid?)r.UserId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (owner is not { } userId)
         {
             return AuthResult.Failure<AuthSession>(AuthError.InvalidRefreshToken);
         }
 
-        var now = _timeProvider.GetUtcNow();
-        if (stored.RevokedAt is not null)
-        {
-            if (stored.RevokedReason == RefreshTokenRevocation.Rotated)
+        var session = await InUserTransactionAsync(
+            async ct =>
             {
-                // A rotated token was presented again: either it was stolen or the client is broken.
-                // End the whole session so that whoever holds the newer token is logged out as well.
-                await RevokeFamilyAsync(stored, RefreshTokenRevocation.ReuseDetected, now, cancellationToken);
-            }
+                // Everything below runs while this user's row is locked, so rotation, reuse detection, logout and
+                // password change for the same user happen one after another, never interleaved.
+                if (!await LockUserAsync(userId, ct))
+                {
+                    return null;
+                }
 
-            return AuthResult.Failure<AuthSession>(AuthError.InvalidRefreshToken);
-        }
+                var stored = await _dbContext.RefreshTokens
+                    .AsNoTracking()
+                    .Include(r => r.User)
+                    .SingleAsync(r => r.TokenHash == tokenHash, ct);
 
-        var user = stored.User;
-        if (stored.ExpiresAt <= now || user.IsDeleted || IsLockedOut(user, now))
-        {
-            return AuthResult.Failure<AuthSession>(AuthError.InvalidRefreshToken);
-        }
+                var now = _timeProvider.GetUtcNow();
+                if (stored.RevokedAt is not null)
+                {
+                    if (stored.RevokedReason == RefreshTokenRevocation.Rotated)
+                    {
+                        // A rotated token was presented again: either it was stolen or the client is broken.
+                        // End the whole session so that whoever holds the newer token is logged out as well.
+                        await RevokeFamilyAsync(stored, RefreshTokenRevocation.ReuseDetected, now, ct);
+                    }
 
-        // Atomic "check and revoke": if two requests use the same token at once, only one can win.
-        var newTokenId = Guid.NewGuid();
-        var rotated = await _dbContext.RefreshTokens
-            .Where(r => r.Id == stored.Id && r.RevokedAt == null)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(r => r.RevokedAt, now)
-                    .SetProperty(r => r.RevokedReason, RefreshTokenRevocation.Rotated)
-                    .SetProperty(r => r.ReplacedByTokenId, newTokenId),
-                cancellationToken);
-        if (rotated == 0)
-        {
-            await RevokeFamilyAsync(stored, RefreshTokenRevocation.ReuseDetected, now, cancellationToken);
-            return AuthResult.Failure<AuthSession>(AuthError.InvalidRefreshToken);
-        }
+                    return null;
+                }
 
-        // The family keeps its original expiry: rotation never extends a session.
-        var newToken = AddRefreshToken(user.Id, stored.FamilyId, stored.ExpiresAt, clientIp ?? UnknownIp, now, newTokenId);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+                var user = stored.User!;
+                if (stored.ExpiresAt <= now || user.IsDeleted || IsLockedOut(user, now))
+                {
+                    return null;
+                }
 
-        return AuthResult.Success<AuthSession>(CreateSession(user, newToken));
+                // Conditional "check and revoke": only one request can rotate a token.
+                var newTokenId = Guid.NewGuid();
+                var rotated = await _dbContext.RefreshTokens
+                    .Where(r => r.Id == stored.Id && r.RevokedAt == null)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(r => r.RevokedAt, now)
+                            .SetProperty(r => r.RevokedReason, RefreshTokenRevocation.Rotated)
+                            .SetProperty(r => r.ReplacedByTokenId, newTokenId),
+                        ct);
+                if (rotated == 0)
+                {
+                    await RevokeFamilyAsync(stored, RefreshTokenRevocation.ReuseDetected, now, ct);
+                    return null;
+                }
+
+                // The family keeps its original expiry: rotation never extends a session. The replacement is saved
+                // in the same transaction, so a failure here also undoes the rotation above.
+                var newToken = AddRefreshToken(
+                    user.Id, stored.FamilyId, stored.ExpiresAt, clientIp ?? UnknownIp, now, newTokenId);
+                await _dbContext.SaveChangesAsync(ct);
+                return CreateSession(user, newToken);
+            },
+            cancellationToken);
+
+        return session is null
+            ? AuthResult.Failure<AuthSession>(AuthError.InvalidRefreshToken)
+            : AuthResult.Success<AuthSession>(session);
     }
 
     public async Task LogoutAsync(string? refreshToken, CancellationToken cancellationToken)
@@ -212,7 +268,17 @@ internal sealed class AuthService(
             return;
         }
 
-        await RevokeFamilyAsync(stored, RefreshTokenRevocation.Logout, _timeProvider.GetUtcNow(), cancellationToken);
+        await InUserTransactionAsync(
+            async ct =>
+            {
+                // The user lock makes a refresh that is rotating this family finish first, so its replacement
+                // token is revoked here as well.
+                await LockUserAsync(stored.UserId, ct);
+                await RevokeFamilyAsync(stored, RefreshTokenRevocation.Logout, _timeProvider.GetUtcNow(), ct);
+                return true;
+            },
+            cancellationToken);
+
         InfrastructureLog.LoggedOut(_logger, stored.UserId);
     }
 
@@ -221,7 +287,9 @@ internal sealed class AuthService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var user = await _dbContext.Users.SingleOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
+        var user = await _dbContext.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(u => u.Id == userId && !u.IsDeleted, cancellationToken);
         if (user is null)
         {
             return AuthResult.Failure<bool>(AuthError.UserNotFound);
@@ -242,20 +310,46 @@ internal sealed class AuthService(
             return AuthResult.Failure<bool>(AuthError.PasswordContainsPersonalInfo);
         }
 
-        user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-        user.AccessFailedCount = 0;
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var verifiedHash = user.PasswordHash;
+        var newHash = _passwordHasher.Hash(request.NewPassword);
 
-        // Every existing session (on every device) must log in again with the new password.
-        var revoked = await _dbContext.RefreshTokens
-            .Where(r => r.UserId == user.Id && r.RevokedAt == null)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(r => r.RevokedAt, now)
-                    .SetProperty(r => r.RevokedReason, RefreshTokenRevocation.PasswordChanged),
-                cancellationToken);
+        // The new password and the revocation of every session commit together or not at all.
+        var revoked = await InUserTransactionAsync(
+            async ct =>
+            {
+                // Locks the user row; matches nothing if the password changed since it was verified above.
+                var updated = await _dbContext.Users
+                    .Where(u => u.Id == userId && !u.IsDeleted && u.PasswordHash == verifiedHash)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(u => u.PasswordHash, newHash)
+                            .SetProperty(u => u.AccessFailedCount, 0)
+                            .SetProperty(u => u.UpdatedAt, now)
+                            .SetProperty(u => u.UpdatedBy, userId),
+                        ct);
+                if (updated == 0)
+                {
+                    return (int?)null;
+                }
 
-        InfrastructureLog.PasswordChanged(_logger, user.Id, revoked);
+                // Every existing refresh session (on every device) must log in again with the new password.
+                return await _dbContext.RefreshTokens
+                    .Where(r => r.UserId == userId && r.RevokedAt == null)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(r => r.RevokedAt, now)
+                            .SetProperty(r => r.RevokedReason, RefreshTokenRevocation.PasswordChanged),
+                        ct);
+            },
+            cancellationToken);
+
+        if (revoked is null)
+        {
+            InfrastructureLog.PasswordChangeFailed(_logger, userId);
+            return AuthResult.Failure<bool>(AuthError.IncorrectCurrentPassword);
+        }
+
+        InfrastructureLog.PasswordChanged(_logger, userId, revoked.Value);
         return AuthResult.Success<bool>(true);
     }
 
@@ -316,6 +410,37 @@ internal sealed class AuthService(
             InfrastructureLog.RefreshTokenReuseDetected(_logger, token.UserId, token.FamilyId);
         }
     }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in one transaction through the configured execution strategy (so transient
+    /// SQL errors retry the whole unit). The work must start by locking the user's row; that lock serializes all
+    /// session changes of one user.
+    /// </summary>
+    private Task<T> InUserTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        return strategy.ExecuteAsync(
+            async ct =>
+            {
+                _dbContext.ChangeTracker.Clear();
+                await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+                var result = await work(ct);
+                await transaction.CommitAsync(ct);
+                return result;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes an exclusive lock on the user's row until the transaction ends. The no-op update is how SQL Server
+    /// takes the lock with plain LINQ (no raw SQL). Returns false when the user does not exist.
+    /// </summary>
+    private async Task<bool> LockUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        await _dbContext.Users
+            .Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(u => u.AccessFailedCount, u => u.AccessFailedCount),
+                cancellationToken) > 0;
 
     private IssuedRefreshToken AddRefreshToken(
         Guid userId, Guid familyId, DateTimeOffset expiresAt, string clientIp, DateTimeOffset now, Guid? id = null)

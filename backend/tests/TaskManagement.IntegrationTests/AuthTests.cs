@@ -270,6 +270,62 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task RefreshAndLogoutAtTheSameTime_LeaveNoActiveTokenInTheSession()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var (userName, _, password) = await RegisterAsync();
+            var token = GetRefreshCookie(await LoginAsync(userName, password)).Value.ToString();
+
+            await Task.WhenAll(
+                PostWithCookieAsync("/api/v1/auth/refresh", token),
+                PostWithCookieAsync("/api/v1/auth/logout", token));
+
+            // Whatever order they ran in, a replacement token created by the refresh must be revoked by the logout.
+            Assert.Equal(0, await CountActiveTokensAsync(userName));
+        }
+    }
+
+    [Fact]
+    public async Task ReusedTokenDuringRotation_RevokesTheReplacementToo()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var (userName, _, password) = await RegisterAsync();
+            var token = GetRefreshCookie(await LoginAsync(userName, password)).Value.ToString();
+
+            var responses = await Task.WhenAll(
+                Enumerable.Range(0, 3).Select(_ => PostWithCookieAsync("/api/v1/auth/refresh", token)));
+
+            // One request may rotate the token; the others reuse it, which ends the whole session,
+            // including the replacement that the winning request created.
+            if (responses.Any(r => r.StatusCode == HttpStatusCode.Unauthorized))
+            {
+                Assert.Equal(0, await CountActiveTokensAsync(userName));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LoginWithOldPassword_DuringPasswordChange_DoesNotKeepASession()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var (userName, _, password) = await RegisterAsync();
+            var accessToken = await AccessTokenAsync(await LoginAsync(userName, password));
+
+            var results = await Task.WhenAll(
+                ChangePasswordAsync(accessToken, password, "Brand-New-Secret-Phrase-7"),
+                LoginAsync(userName, password),
+                LoginAsync(userName, password));
+
+            // The password change succeeded, so no session that was opened with the old password may survive.
+            Assert.Equal(HttpStatusCode.NoContent, results[0].StatusCode);
+            Assert.Equal(0, await CountActiveTokensAsync(userName));
+        }
+    }
+
+    [Fact]
     public async Task Refresh_WithoutCsrfHeader_IsForbidden()
     {
         var (userName, _, password) = await RegisterAsync();
@@ -375,6 +431,12 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
         var response = await PostRegisterAsync(userName, email, StrongPassword);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (userName, email, StrongPassword);
+    }
+
+    private async Task<int> CountActiveTokensAsync(string userName)
+    {
+        await using var db = factory.CreateRawDbContext();
+        return await db.RefreshTokens.CountAsync(r => r.User!.UserName == userName && r.RevokedAt == null);
     }
 
     private Task<HttpResponseMessage> LoginAsync(string userNameOrEmail, string password) =>

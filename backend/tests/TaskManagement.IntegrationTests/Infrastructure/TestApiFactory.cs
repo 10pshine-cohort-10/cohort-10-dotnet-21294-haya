@@ -50,7 +50,10 @@ public class TestApiFactory : WebApplicationFactory<Program>
             builder.UseSetting($"SeedAdmin:{key}", string.Empty);
         }
 
+        // Issuer and audience are pinned too, so inherited Jwt__Issuer / Jwt__Audience variables cannot break test tokens.
         builder.UseSetting("Jwt:SigningKey", JwtSigningKey);
+        builder.UseSetting("Jwt:Issuer", TestTokens.Issuer);
+        builder.UseSetting("Jwt:Audience", TestTokens.Audience);
 
         // Auth tests send many logins from the same address; the auth limit itself is tested with its own factory.
         builder.UseSetting("RateLimiting:AuthPermitLimit", "1000");
