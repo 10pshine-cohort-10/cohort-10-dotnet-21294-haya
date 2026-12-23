@@ -1,5 +1,6 @@
 using FluentValidation;
 using TaskManagement.Application.Auth;
+using TaskManagement.Application.Common;
 
 namespace TaskManagement.Application.Users;
 
@@ -7,13 +8,7 @@ public sealed class UserListQueryValidator : AbstractValidator<UserListQuery>
 {
     public UserListQueryValidator()
     {
-        RuleFor(q => q.Page)
-            .InclusiveBetween(1, UserListQuery.MaxPage)
-            .WithMessage($"Page must be between 1 and {UserListQuery.MaxPage}.");
-
-        RuleFor(q => q.PageSize)
-            .InclusiveBetween(1, UserListQuery.MaxPageSize)
-            .WithMessage($"Page size must be between 1 and {UserListQuery.MaxPageSize}.");
+        Paging.AddPagingRules(this, q => q.Page, q => q.PageSize);
 
         RuleFor(q => q.Search)
             .MaximumLength(UserListQuery.MaxSearchLength)
