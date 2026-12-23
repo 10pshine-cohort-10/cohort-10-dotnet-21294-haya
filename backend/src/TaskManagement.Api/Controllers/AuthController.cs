@@ -89,6 +89,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     /// <summary>Exchanges the refresh token cookie for a new access token and a new (rotated) refresh token.</summary>
     [HttpPost("refresh")]
+    [EnableRateLimiting(RateLimitPolicies.Session)]
     [AllowAnonymous]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -118,6 +119,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     /// <summary>Ends the current session. Works even when the access token has already expired.</summary>
     [HttpPost("logout")]
+    [EnableRateLimiting(RateLimitPolicies.Session)]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

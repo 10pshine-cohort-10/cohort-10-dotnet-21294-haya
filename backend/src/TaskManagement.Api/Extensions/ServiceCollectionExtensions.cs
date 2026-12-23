@@ -201,6 +201,14 @@ public static class ServiceCollectionExtensions
                     _ => CreateFixedWindow(settings.AuthPermitLimit, settings.AuthWindowSeconds));
             });
 
+            options.AddPolicy(RateLimitPolicies.Session, httpContext =>
+            {
+                var settings = GetRateLimitingSettings(httpContext);
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.GetClientIp(),
+                    _ => CreateFixedWindow(settings.SessionPermitLimit, settings.SessionWindowSeconds));
+            });
+
             options.OnRejected = WriteRateLimitRejectionAsync;
         });
 

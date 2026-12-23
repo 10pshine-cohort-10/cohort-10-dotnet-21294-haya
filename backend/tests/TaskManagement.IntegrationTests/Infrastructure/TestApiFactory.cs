@@ -57,6 +57,7 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
         // Auth tests send many logins from the same address; the auth limit itself is tested with its own factory.
         builder.UseSetting("RateLimiting:AuthPermitLimit", "1000");
+        builder.UseSetting("RateLimiting:SessionPermitLimit", "1000");
         builder.UseSetting("RateLimiting:GlobalPermitLimit", "10000");
 
         foreach (var (key, value) in _settings)
@@ -97,6 +98,14 @@ public sealed class LowAuthRateLimitApiFactory() : TestApiFactory(new Dictionary
     ["Cors:AllowedOrigins:0"] = AllowedOrigin,
     ["RateLimiting:AuthPermitLimit"] = "3",
     ["RateLimiting:AuthWindowSeconds"] = "60",
+});
+
+/// <summary>Factory with a very small limit on the session endpoints (refresh, logout).</summary>
+public sealed class LowSessionRateLimitApiFactory() : TestApiFactory(new Dictionary<string, string?>
+{
+    ["Cors:AllowedOrigins:0"] = AllowedOrigin,
+    ["RateLimiting:SessionPermitLimit"] = "2",
+    ["RateLimiting:SessionWindowSeconds"] = "60",
 });
 
 /// <summary>Factory whose JWT signing key is too short: the application must refuse to start.</summary>

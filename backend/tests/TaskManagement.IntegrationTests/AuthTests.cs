@@ -563,6 +563,25 @@ public class AuthRateLimitTests(LowAuthRateLimitApiFactory factory) : IClassFixt
     }
 }
 
+public class SessionRateLimitTests(LowSessionRateLimitApiFactory factory) : IClassFixture<LowSessionRateLimitApiFactory>
+{
+    [Fact]
+    public async Task RefreshAndLogout_AboveTheSessionLimit_Return429()
+    {
+        var client = factory.CreateClient();
+        var statuses = new List<HttpStatusCode>();
+
+        foreach (var path in new[] { "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/refresh" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path);
+            request.Headers.Add("X-Requested-With", "XMLHttpRequest");
+            statuses.Add((await client.SendAsync(request)).StatusCode);
+        }
+
+        Assert.Equal([HttpStatusCode.Unauthorized, HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests], statuses);
+    }
+}
+
 public class JwtConfigurationTests
 {
     [Fact]
