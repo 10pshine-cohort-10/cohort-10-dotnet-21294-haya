@@ -41,8 +41,12 @@ public class JwtTests
         Assert.Equal(Now.AddMinutes(15).UtcDateTime, jwt.ValidTo);
 
         // No personal data (e-mail, full name) and never the password hash.
+        // Checks every decoded claim value, whatever the claim is called.
         Assert.False(jwt.TryGetClaim("email", out _));
-        Assert.DoesNotContain(user.Email, jwt.EncodedPayload, StringComparison.Ordinal);
+        Assert.DoesNotContain(jwt.Claims, c =>
+            c.Value.Contains(user.Email, StringComparison.OrdinalIgnoreCase)
+            || c.Value.Contains(user.FullName, StringComparison.OrdinalIgnoreCase)
+            || c.Value.Contains(user.PasswordHash, StringComparison.Ordinal));
     }
 
     [Fact]
