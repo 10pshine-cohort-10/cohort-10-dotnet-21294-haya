@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -75,6 +77,7 @@ public static class ServiceCollectionExtensions
         services.AddApiProblemDetails();
         services.AddApiCors(configuration);
         services.AddApiRateLimiting(configuration);
+        services.AddApiForwardedHeaders();
 
         services.AddApiAuthentication();
 
@@ -125,6 +128,37 @@ public static class ServiceCollectionExtensions
         // Must be registered after AddProblemDetails/AddControllers: used only when the built-in writers decline.
         services.AddSingleton<IProblemDetailsWriter, JsonFallbackProblemDetailsWriter>();
         services.AddExceptionHandler<GlobalExceptionHandler>();
+        return services;
+    }
+
+    internal static IServiceCollection AddApiForwardedHeaders(this IServiceCollection services)
+    {
+        services.AddOptions<ReverseProxySettings>()
+            .BindConfiguration(ReverseProxySettings.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IOptions<ReverseProxySettings>>((options, proxySettings) =>
+            {
+                var settings = proxySettings.Value;
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                // Only the configured proxy is trusted (the framework default would trust loopback),
+                // and only its own entry is read, so a client cannot prepend a fake address.
+                options.KnownProxies.Clear();
+                options.KnownIPNetworks.Clear();
+                options.ForwardLimit = 1;
+                foreach (var proxy in settings.KnownProxies)
+                {
+                    options.KnownProxies.Add(IPAddress.Parse(proxy));
+                }
+
+                foreach (var network in settings.KnownNetworks)
+                {
+                    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+                }
+            });
+
         return services;
     }
 
