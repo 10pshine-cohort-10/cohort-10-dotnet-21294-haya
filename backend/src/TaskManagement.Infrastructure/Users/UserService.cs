@@ -20,6 +20,8 @@ internal sealed class UserService(
     TimeProvider timeProvider,
     ILogger<UserService> logger) : IUserService
 {
+    private const string CaseInsensitiveCollation = "Latin1_General_100_CI_AS";
+
     private readonly AppDbContext _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
     private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     private readonly ILogger<UserService> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -41,11 +43,13 @@ internal sealed class UserService(
         if (!string.IsNullOrEmpty(search))
         {
             // string.Contains becomes LIKE with a parameter; EF Core escapes %, _ and [ so they match literally.
+            // FullName has no normalized copy, so the comparison names a case-insensitive collation explicitly and
+            // does not depend on the database default (a case-sensitive server would otherwise miss "lovelace").
             var normalized = search.ToUpperInvariant();
             users = users.Where(u =>
                 u.NormalizedUserName.Contains(normalized)
                 || u.NormalizedEmail.Contains(normalized)
-                || u.FullName.Contains(search));
+                || EF.Functions.Collate(u.FullName, CaseInsensitiveCollation).Contains(search));
         }
 
         var totalCount = await users.CountAsync(cancellationToken);

@@ -14,4 +14,7 @@ public interface IAuthService
 
     /// <summary>Changes the password and revokes every active session of the user.</summary>
     Task<AuthResult<bool>> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken);
+
+    /// <summary>True when the refresh token exists and belongs to the user (revoked or not).</summary>
+    Task<bool> IsRefreshTokenOwnedByAsync(string? refreshToken, Guid userId, CancellationToken cancellationToken);
 }

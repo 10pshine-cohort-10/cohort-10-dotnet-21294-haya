@@ -134,19 +134,19 @@ dotnet ef migrations script --idempotent --project src/TaskManagement.Infrastruc
 | Endpoint | Auth | Description |
 |---|---|---|
 | `POST /api/v1/auth/register` | anonymous | Creates an account. The role is always `User`, even if the request asks for another one. |
-| `POST /api/v1/auth/login` | anonymous | Accepts user name or e-mail. Returns a 15-minute access token and sets the refresh token cookie. |
+| `POST /api/v1/auth/login` | anonymous | Accepts user name or e-mail. Returns an access token (15 minutes by default) and sets the refresh token cookie. |
 | `POST /api/v1/auth/refresh` | refresh cookie | Rotates the refresh token and returns a new access token. |
 | `POST /api/v1/auth/logout` | refresh cookie | Revokes the session and clears the cookie. |
-| `POST /api/v1/auth/change-password` | access token | Changes the password and revokes every refresh session. Access tokens that were already issued stay valid until they expire (at most 15 minutes, plus 30 seconds clock skew). |
+| `POST /api/v1/auth/change-password` | access token | Changes the password and revokes every refresh session. Access tokens that were already issued stay valid until they expire (`Jwt:AccessTokenMinutes`, 15 by default, plus 30 seconds clock skew). |
 
 Security design:
 
-- **Access token**: HS256 JWT, 15 minutes. The signature, issuer, audience and lifetime are always validated, only
+- **Access token**: HS256 JWT, 15 minutes by default (`Jwt:AccessTokenMinutes`, allowed 1–60). The signature, issuer, audience and lifetime are always validated, only
   HS256 is accepted (no `alg: none`), and the token carries only the user id, user name and role. The frontend keeps
   it in memory and sends it as `Authorization: Bearer <token>`.
 - **Refresh token**: 512-bit random value in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to
   `/api/v1/auth`. Only its SHA-256 hash is stored. Every refresh rotates it. Reusing a rotated token revokes the
-  whole session. A session lasts at most 7 days, and rotation does not extend it.
+  whole session. A session lasts 7 days by default (`Auth:RefreshTokenDays`, allowed 1–30), and rotation does not extend it.
 - **Race-safe sessions**: login, refresh, logout and password change each run in one transaction that first locks
   the user's row. So they never interleave for the same user: a login checked against an old password cannot
   keep a session after a password change, and a token created by a refresh is revoked by a logout or reuse
