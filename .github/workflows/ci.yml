@@ -216,3 +216,27 @@ jobs:
       - name: Audit dependencies
         if: steps.detect.outputs.exists == 'true'
         run: npm audit --audit-level=high
+
+  docker:
+    name: Docker images (build only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate docker compose file
+        run: |
+          cp docker.env.example .env
+          docker compose config --quiet
+
+      - name: Build API image
+        run: docker build --pull -t taskmanagement-api:ci backend
+
+      - name: Build web image
+        run: docker build --pull -t taskmanagement-web:ci frontend
+
+      - name: Check nginx configuration
+        run: docker run --rm --add-host api:127.0.0.1 taskmanagement-web:ci nginx -t

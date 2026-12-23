@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/logs/
+.sonarqube/
+tests/
+**/*.user
+**/appsettings.*.local.json
+**/secrets.json
+**/.env
+**/.env.*
