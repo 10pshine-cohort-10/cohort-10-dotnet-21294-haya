@@ -34,7 +34,8 @@ backend/
   TaskManagement.slnx
   src/      -> API, application, domain and infrastructure projects
   tests/    -> unit and integration tests
-frontend/   -> React app (Vite + TypeScript)
+frontend/   -> React app (Vite + TypeScript), nginx config and Dockerfile
+docs/       -> threat model and security checklist
 .github/    -> CI workflow, Dependabot, PR template
 ```
 
@@ -251,6 +252,36 @@ Frontend security:
   CSP allows only `'self'` (no inline scripts or styles).
 - Route guards and hidden buttons are only for convenience; the API enforces every rule.
 - Forms validate with zod using the same limits as the API, and API field errors are shown on the right field.
+
+## Run everything with Docker
+
+```bash
+cp docker.env.example .env   # then edit .env: SQL password, JWT key, optional first admin
+docker compose up --build
+```
+
+Open <http://localhost:8080>. The stack has three containers:
+
+```mermaid
+flowchart LR
+    Browser -- ":8080" --> web["web (nginx)<br/>React build + /api proxy"]
+    web -- "frontend network" --> api["api (ASP.NET Core)"]
+    api -- "internal network" --> db[("sqlserver")]
+```
+
+- `web` serves the React build with strict security headers and forwards `/api` to the API.
+- `api` runs as a non-root user in a chiseled image with a read-only file system. It trusts `X-Forwarded-For`
+  only from the `web` container (`ReverseProxy:KnownProxies`), so per-IP rate limits cannot be bypassed.
+- `sqlserver` is on an internal network with no published port.
+- Only port 8080 on `127.0.0.1` is published. For a real deployment put a TLS-terminating proxy in front,
+  use a least-privilege database login instead of `sa`, and run migrations as a release step
+  (`Database:ApplyMigrationsOnStartup` is only enabled in this compose file).
+
+## Security documentation
+
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): assets, actors, trust boundaries, threats and mitigations.
+- [docs/SECURITY_CHECKLIST.md](docs/SECURITY_CHECKLIST.md): OWASP Top 10 controls with the code and tests that prove them.
+- [docs/DEMO_CHECKLIST.md](docs/DEMO_CHECKLIST.md): step-by-step demo with expected results.
 
 ## Branching and workflow
 
