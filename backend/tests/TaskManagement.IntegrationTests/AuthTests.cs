@@ -307,6 +307,52 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task Login_WhenTheCommitAcknowledgementIsLost_ReturnsTheCommittedSession()
+    {
+        var (userName, _, password) = await RegisterAsync();
+
+        factory.CommitFailures.FailNextCommit();
+        var response = await LoginAsync(userName, password);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        // No second session from re-running the login, and the returned cookie is the one that was saved.
+        Assert.Equal(1, await CountActiveTokensAsync(userName));
+        var refresh = await PostWithCookieAsync("/api/v1/auth/refresh", GetRefreshCookie(response).Value.ToString());
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenTheCommitAcknowledgementIsLost_IsNotTreatedAsReuse()
+    {
+        var (userName, _, password) = await RegisterAsync();
+        var token = GetRefreshCookie(await LoginAsync(userName, password)).Value.ToString();
+
+        factory.CommitFailures.FailNextCommit();
+        var refreshed = await PostWithCookieAsync("/api/v1/auth/refresh", token);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var next = await PostWithCookieAsync("/api/v1/auth/refresh", GetRefreshCookie(refreshed).Value.ToString());
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WhenTheCommitAcknowledgementIsLost_ReportsSuccess()
+    {
+        var (userName, _, password) = await RegisterAsync();
+        var accessToken = await AccessTokenAsync(await LoginAsync(userName, password));
+        const string newPassword = "Another-Strong-Passphrase-7";
+
+        factory.CommitFailures.FailNextCommit();
+        var response = await ChangePasswordAsync(accessToken, password, newPassword);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(userName, newPassword)).StatusCode);
+    }
+
+    [Fact]
     public async Task LoginWithOldPassword_DuringPasswordChange_DoesNotKeepASession()
     {
         for (var round = 0; round < 5; round++)

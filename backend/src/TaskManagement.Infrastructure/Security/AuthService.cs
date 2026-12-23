@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TaskManagement.Application.Abstractions;
@@ -130,7 +131,7 @@ internal sealed class AuthService(
             ? _passwordHasher.Hash(request.Password)
             : verifiedHash;
 
-        var refreshToken = await InUserTransactionAsync(
+        var session = await InUserTransactionAsync(
             async ct =>
             {
                 // Locks the user row and confirms in the same statement that the password verified above is still
@@ -155,18 +156,22 @@ internal sealed class AuthService(
                 var issued = AddRefreshToken(
                     user.Id, familyId: Guid.NewGuid(), now.AddDays(_settings.RefreshTokenDays), ip, now);
                 await _dbContext.SaveChangesAsync(ct);
-                return issued;
+
+                // Issued while the user row is still locked, so a password change cannot commit before this access
+                // token exists: it is then one of the tokens that were issued before the change.
+                return CreateSession(user, issued);
             },
+            SessionWasSavedAsync,
             cancellationToken);
 
-        if (refreshToken is null)
+        if (session is null)
         {
             InfrastructureLog.LoginRejectedCredentialsChanged(_logger, user.Id, ip);
             return AuthResult.Failure<AuthSession>(AuthError.InvalidCredentials);
         }
 
         InfrastructureLog.LoginSucceeded(_logger, user.Id, ip);
-        return AuthResult.Success<AuthSession>(CreateSession(user, refreshToken));
+        return AuthResult.Success(session);
     }
 
     public async Task<AuthResult<AuthSession>> RefreshAsync(
@@ -245,6 +250,7 @@ internal sealed class AuthService(
                 await _dbContext.SaveChangesAsync(ct);
                 return CreateSession(user, newToken);
             },
+            SessionWasSavedAsync,
             cancellationToken);
 
         return session is null
@@ -277,6 +283,8 @@ internal sealed class AuthService(
                 await RevokeFamilyAsync(stored, RefreshTokenRevocation.Logout, _timeProvider.GetUtcNow(), ct);
                 return true;
             },
+            // Revoking again is harmless, so a retry may simply run the work once more.
+            static (_, _) => Task.FromResult(false),
             cancellationToken);
 
         InfrastructureLog.LoggedOut(_logger, stored.UserId);
@@ -341,6 +349,9 @@ internal sealed class AuthService(
                             .SetProperty(r => r.RevokedReason, RefreshTokenRevocation.PasswordChanged),
                         ct);
             },
+            async (_, ct) => await _dbContext.Users
+                .AsNoTracking()
+                .AnyAsync(u => u.Id == userId && u.PasswordHash == newHash, ct),
             cancellationToken);
 
         if (revoked is null)
@@ -431,19 +442,52 @@ internal sealed class AuthService(
     /// SQL errors retry the whole unit). The work must start by locking the user's row; that lock serializes all
     /// session changes of one user.
     /// </summary>
-    private Task<T> InUserTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    /// <param name="work">The unit of work. It may run more than once, so it must not have effects outside the database.</param>
+    /// <param name="wasCommitted">
+    /// Called when a transient error happens after <paramref name="work"/> finished, that is while committing.
+    /// SQL Server may then have committed without the acknowledgement reaching us. Running the work again would
+    /// act on its own committed changes (for example treat its own rotation as token reuse), so this callback
+    /// checks the database for the attempt's effect instead; when it is there, the attempt's result is returned.
+    /// </param>
+    private Task<T> InUserTransactionAsync<T>(
+        Func<CancellationToken, Task<T>> work,
+        Func<T, CancellationToken, Task<bool>> wasCommitted,
+        CancellationToken cancellationToken)
     {
         var strategy = _dbContext.Database.CreateExecutionStrategy();
         return strategy.ExecuteAsync(
-            async ct =>
+            new TransactionAttempt<T>(),
+            async (context, attempt, ct) =>
             {
-                _dbContext.ChangeTracker.Clear();
-                await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+                attempt.Reset();
+                context.ChangeTracker.Clear();
+                await using var transaction = await context.Database.BeginTransactionAsync(ct);
                 var result = await work(ct);
+                attempt.Finish(result);
                 await transaction.CommitAsync(ct);
                 return result;
             },
+            async (context, attempt, ct) =>
+            {
+                context.ChangeTracker.Clear();
+                return attempt.IsFinished && await wasCommitted(attempt.Result!, ct)
+                    ? new ExecutionResult<T>(successful: true, attempt.Result!)
+                    : new ExecutionResult<T>(successful: false, default!);
+            },
             cancellationToken);
+    }
+
+    /// <summary>A session result was committed when its refresh token row exists.</summary>
+    private async Task<bool> SessionWasSavedAsync(AuthSession? session, CancellationToken cancellationToken)
+    {
+        if (session is null)
+        {
+            // Nothing that matters was written (or only a revocation, which is safe to repeat).
+            return false;
+        }
+
+        var tokenHash = RefreshTokenGenerator.Hash(session.RefreshToken);
+        return await _dbContext.RefreshTokens.AsNoTracking().AnyAsync(r => r.TokenHash == tokenHash, cancellationToken);
     }
 
     /// <summary>
@@ -481,6 +525,26 @@ internal sealed class AuthService(
         new(_accessTokenIssuer.Issue(user), refreshToken.Token, refreshToken.ExpiresAt, ToProfile(user));
 
     private sealed record IssuedRefreshToken(string Token, DateTimeOffset ExpiresAt);
+
+    /// <summary>Remembers whether the current attempt finished its work, and with which result.</summary>
+    private sealed class TransactionAttempt<T>
+    {
+        public bool IsFinished { get; private set; }
+
+        public T? Result { get; private set; }
+
+        public void Reset()
+        {
+            IsFinished = false;
+            Result = default;
+        }
+
+        public void Finish(T result)
+        {
+            Result = result;
+            IsFinished = true;
+        }
+    }
 }
 
 /// <summary>Reasons stored in <see cref="RefreshToken.RevokedReason"/>.</summary>
