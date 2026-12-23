@@ -178,6 +178,39 @@ the `accessToken`.
 - **Audit**: every role change is logged with the admin's id, the user's id and the old and new role, and the
   user's `UpdatedBy` / `UpdatedAt` fields are set.
 
+#### Tasks and categories
+
+| Endpoint | Access | What it does |
+|---|---|---|
+| `GET /api/v1/tasks` | access token | Search, filter, sort and page the tasks you may see (see query below). |
+| `GET /api/v1/tasks/stats` | access token | Pending / InProgress / Completed counts for the dashboard. |
+| `GET /api/v1/tasks/{id}` | access token | One task. |
+| `POST /api/v1/tasks` | access token | Creates a task. Status defaults to `Pending`, priority to `Medium`. |
+| `PUT /api/v1/tasks/{id}` | owner or Admin | Replaces the task's fields. Send the task's `rowVersion`. |
+| `PATCH /api/v1/tasks/{id}/status` | owner, assignee or Admin | Changes only the status. Send the task's `rowVersion`. |
+| `DELETE /api/v1/tasks/{id}` | owner or Admin | Soft delete: the row stays with `IsDeleted = true`. |
+| `GET /api/v1/categories` | access token | Active categories, sorted by name. |
+| `POST`, `PUT /api/v1/categories/{id}`, `DELETE /api/v1/categories/{id}` | Admin | Add, rename, soft delete. A category still used by tasks cannot be deleted (409). |
+
+Task list query: `search`, `status`, `priority`, `categoryId`, `assignedToId`, `dueFrom`, `dueTo`,
+`sortBy` (`title`, `dueDate`, `priority`, `status`, `createdAt`, `updatedAt`), `sortDir` (`asc` / `desc`), `page`,
+`pageSize` (at most 100). Without `sortBy` the newest tasks come first.
+
+- **Who sees what**: an Admin sees every task. A User sees the tasks they created and the tasks assigned to them.
+  A task you may not see returns 404 (not 403), so its existence is not revealed. The role is read from the
+  database on every request.
+- **Who changes what**: the owner and Admins edit and delete a task. The assignee can only change its status.
+  Only Admins assign tasks to other people.
+- **Lost updates**: every task has a SQL Server `rowversion`. Updates must send it back; if someone else changed the
+  task in the meantime, the API returns 409 instead of overwriting their change.
+- **Safe queries**: everything runs in SQL Server through LINQ. `sortBy` is matched against a fixed list, never
+  used as SQL. Priority and status sort by meaning (High > Medium > Low), not alphabetically. The dashboard
+  counts come from one `GROUP BY` query.
+- **Validation**: title 1–200 characters, description up to 2000 (line breaks allowed, other control characters
+  not), due date between 2000 and 2100, category and assignee must exist and not be deleted.
+- **Audit**: task and category changes are logged with ids only (never titles or descriptions), and every row
+  keeps `CreatedBy` / `UpdatedBy` / `DeletedBy`.
+
 ### Frontend
 
 Setup instructions will be added together with the frontend.

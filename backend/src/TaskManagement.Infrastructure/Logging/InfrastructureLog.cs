@@ -72,4 +72,32 @@ internal static partial class InfrastructureLog
         Message = "Role change by {ActorUserId} for user {TargetUserId} rejected: {Reason}")]
     public static partial void RoleChangeRejected(
         ILogger logger, Guid actorUserId, Guid targetUserId, RoleChangeOutcome reason);
+
+    // Task and category events (2200+). Ids only: titles and descriptions are user content and stay out of logs.
+    [LoggerMessage(EventId = 2200, Level = LogLevel.Information, Message = "Task {TaskId} created by user {ActorUserId}")]
+    public static partial void TaskCreated(ILogger logger, Guid taskId, Guid actorUserId);
+
+    [LoggerMessage(EventId = 2201, Level = LogLevel.Information, Message = "Task {TaskId} updated by user {ActorUserId}")]
+    public static partial void TaskUpdated(ILogger logger, Guid taskId, Guid actorUserId);
+
+    [LoggerMessage(EventId = 2202, Level = LogLevel.Information,
+        Message = "Task {TaskId} status changed by user {ActorUserId} from {OldStatus} to {NewStatus}")]
+    public static partial void TaskStatusChanged(
+        ILogger logger, Guid taskId, Guid actorUserId, TaskItemStatus oldStatus, TaskItemStatus newStatus);
+
+    [LoggerMessage(EventId = 2203, Level = LogLevel.Information, Message = "Task {TaskId} deleted by user {ActorUserId}")]
+    public static partial void TaskDeleted(ILogger logger, Guid taskId, Guid actorUserId);
+
+    [LoggerMessage(EventId = 2204, Level = LogLevel.Information,
+        Message = "Update of task {TaskId} rejected: it was changed by someone else")]
+    public static partial void TaskConcurrencyConflict(ILogger logger, Guid taskId);
+
+    [LoggerMessage(EventId = 2210, Level = LogLevel.Information, Message = "Category {CategoryId} created by user {ActorUserId}")]
+    public static partial void CategoryCreated(ILogger logger, Guid categoryId, Guid? actorUserId);
+
+    [LoggerMessage(EventId = 2211, Level = LogLevel.Information, Message = "Category {CategoryId} updated by user {ActorUserId}")]
+    public static partial void CategoryUpdated(ILogger logger, Guid categoryId, Guid? actorUserId);
+
+    [LoggerMessage(EventId = 2212, Level = LogLevel.Information, Message = "Category {CategoryId} deleted by user {ActorUserId}")]
+    public static partial void CategoryDeleted(ILogger logger, Guid categoryId, Guid? actorUserId);
 }

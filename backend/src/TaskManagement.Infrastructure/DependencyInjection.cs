@@ -4,12 +4,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using TaskManagement.Application.Abstractions;
 using TaskManagement.Application.Auth;
+using TaskManagement.Application.Categories;
+using TaskManagement.Application.Tasks;
 using TaskManagement.Application.Users;
+using TaskManagement.Infrastructure.Categories;
 using TaskManagement.Infrastructure.Options;
 using TaskManagement.Infrastructure.Persistence;
 using TaskManagement.Infrastructure.Persistence.Interceptors;
 using TaskManagement.Infrastructure.Persistence.Seeding;
 using TaskManagement.Infrastructure.Security;
+using TaskManagement.Infrastructure.Tasks;
 using TaskManagement.Infrastructure.Users;
 
 namespace TaskManagement.Infrastructure;
@@ -57,6 +61,8 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, PasswordHasherAdapter>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<ITaskService, TaskService>();
+        services.AddScoped<ICategoryService, CategoryService>();
         services.AddScoped<AdminSeeder>();
         services.AddHostedService<DatabaseInitializer>();
 
