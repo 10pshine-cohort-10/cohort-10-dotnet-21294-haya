@@ -277,9 +277,12 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
             var (userName, _, password) = await RegisterAsync();
             var token = GetRefreshCookie(await LoginAsync(userName, password)).Value.ToString();
 
-            await Task.WhenAll(
-                PostWithCookieAsync("/api/v1/auth/refresh", token),
-                PostWithCookieAsync("/api/v1/auth/logout", token));
+            var refresh = PostWithCookieAsync("/api/v1/auth/refresh", token);
+            var logout = PostWithCookieAsync("/api/v1/auth/logout", token);
+            await Task.WhenAll(refresh, logout);
+
+            Assert.Equal(HttpStatusCode.NoContent, (await logout).StatusCode);
+            Assert.Contains((await refresh).StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized });
 
             // Whatever order they ran in, a replacement token created by the refresh must be revoked by the logout.
             Assert.Equal(0, await CountActiveTokensAsync(userName));
@@ -297,13 +300,58 @@ public class AuthTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
             var responses = await Task.WhenAll(
                 Enumerable.Range(0, 3).Select(_ => PostWithCookieAsync("/api/v1/auth/refresh", token)));
 
-            // One request may rotate the token; the others reuse it, which ends the whole session,
+            // At most one request can rotate the token; the others reuse it, which ends the whole session,
             // including the replacement that the winning request created.
-            if (responses.Any(r => r.StatusCode == HttpStatusCode.Unauthorized))
-            {
-                Assert.Equal(0, await CountActiveTokensAsync(userName));
-            }
+            Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized }));
+            Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.Unauthorized);
+            Assert.Equal(0, await CountActiveTokensAsync(userName));
         }
+    }
+
+    [Fact]
+    public async Task Login_WhenTheCommitAcknowledgementIsLost_ReturnsTheCommittedSession()
+    {
+        var (userName, _, password) = await RegisterAsync();
+
+        factory.CommitFailures.FailNextCommit();
+        var response = await LoginAsync(userName, password);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        // No second session from re-running the login, and the returned cookie is the one that was saved.
+        Assert.Equal(1, await CountActiveTokensAsync(userName));
+        var refresh = await PostWithCookieAsync("/api/v1/auth/refresh", GetRefreshCookie(response).Value.ToString());
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenTheCommitAcknowledgementIsLost_IsNotTreatedAsReuse()
+    {
+        var (userName, _, password) = await RegisterAsync();
+        var token = GetRefreshCookie(await LoginAsync(userName, password)).Value.ToString();
+
+        factory.CommitFailures.FailNextCommit();
+        var refreshed = await PostWithCookieAsync("/api/v1/auth/refresh", token);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var next = await PostWithCookieAsync("/api/v1/auth/refresh", GetRefreshCookie(refreshed).Value.ToString());
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WhenTheCommitAcknowledgementIsLost_ReportsSuccess()
+    {
+        var (userName, _, password) = await RegisterAsync();
+        var accessToken = await AccessTokenAsync(await LoginAsync(userName, password));
+        const string newPassword = "Another-Strong-Passphrase-7";
+
+        factory.CommitFailures.FailNextCommit();
+        var response = await ChangePasswordAsync(accessToken, password, newPassword);
+
+        Assert.False(factory.CommitFailures.IsArmed);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(userName, newPassword)).StatusCode);
     }
 
     [Fact]

@@ -326,6 +326,42 @@ public class TasksTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
     }
 
     [Fact]
+    public async Task ParallelSavesThatChangeNothing_WithTheSameRowVersion_OnlyOneWins()
+    {
+        var user = await factory.SeedAsync();
+        var task = await CreateTaskAsync(user, new { title = "Unchanged" });
+        var client = factory.CreateClientFor(user);
+
+        // Every request sends the stored values, so without a forced guarded UPDATE no save would detect the others.
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            client.PutAsJsonAsync($"{TasksUrl}/{task.Id}", UpdateBody(task))));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
+    }
+
+    [Fact]
+    public async Task DeleteAndStatusChangeAtTheSameTime_EndWithoutServerErrors()
+    {
+        var user = await factory.SeedAsync();
+        var client = factory.CreateClientFor(user);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var task = await CreateTaskAsync(user, new { title = $"Race {round}" });
+
+            var delete = client.DeleteAsync($"{TasksUrl}/{task.Id}");
+            var status = client.PatchAsJsonAsync(
+                $"{TasksUrl}/{task.Id}/status", new { status = "Completed", rowVersion = task.RowVersion });
+            await Task.WhenAll(delete, status);
+
+            // A delete that loses the race reports 409 instead of failing with 500.
+            Assert.Contains((await delete).StatusCode, new[] { HttpStatusCode.NoContent, HttpStatusCode.Conflict });
+            Assert.Contains((await status).StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.NotFound });
+        }
+    }
+
+    [Fact]
     public async Task Owner_CannotReassignTheirTask_OnlyAdminsAssign()
     {
         var user = await factory.SeedAsync();

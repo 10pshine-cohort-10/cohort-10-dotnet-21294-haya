@@ -35,6 +35,9 @@ public class TestApiFactory : WebApplicationFactory<Program>
 
     public string ConnectionString { get; } = TestDatabase.CreateConnectionString();
 
+    /// <summary>Lets a test make the next database commit lose its acknowledgement.</summary>
+    public CommitFailureInjector CommitFailures { get; } = new();
+
     /// <summary>Random JWT signing key per factory, so no real key is ever stored in the repository.</summary>
     public string JwtSigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
@@ -66,7 +69,10 @@ public class TestApiFactory : WebApplicationFactory<Program>
         }
 
         builder.ConfigureTestServices(services =>
-            services.AddControllers().AddApplicationPart(typeof(TestApiFactory).Assembly));
+        {
+            services.AddControllers().AddApplicationPart(typeof(TestApiFactory).Assembly);
+            services.ConfigureDbContext<AppDbContext>((_, options) => options.AddInterceptors(CommitFailures));
+        });
     }
 
     /// <summary>A DbContext without the API's interceptors, for arranging and checking raw data.</summary>
