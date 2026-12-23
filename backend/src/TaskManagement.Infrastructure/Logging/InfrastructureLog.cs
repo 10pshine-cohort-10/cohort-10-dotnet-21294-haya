@@ -59,4 +59,9 @@ internal static partial class InfrastructureLog
     [LoggerMessage(EventId = 2109, Level = LogLevel.Warning,
         Message = "Failed password change for user {UserId}: current password is wrong")]
     public static partial void PasswordChangeFailed(ILogger logger, Guid userId);
+
+    // 2110-2111 are used by the admin events.
+    [LoggerMessage(EventId = 2112, Level = LogLevel.Warning,
+        Message = "Login for user {UserId} from {ClientIp} rejected: the password or lockout changed during the login")]
+    public static partial void LoginRejectedCredentialsChanged(ILogger logger, Guid userId, string clientIp);
 }
