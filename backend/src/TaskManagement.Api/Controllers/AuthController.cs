@@ -1,5 +1,4 @@
 using FluentValidation;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -46,7 +45,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
         {
-            return ValidationFailed(validation);
+            return this.ValidationFailed(validation);
         }
 
         var result = await _authService.RegisterAsync(request, cancellationToken);
@@ -76,7 +75,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
         {
-            return ValidationFailed(validation);
+            return this.ValidationFailed(validation);
         }
 
         var result = await _authService.LoginAsync(request, HttpContext.GetClientIp(), cancellationToken);
@@ -158,7 +157,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
         {
-            return ValidationFailed(validation);
+            return this.ValidationFailed(validation);
         }
 
         var result = await _authService.ChangePasswordAsync(userId, request, cancellationToken);
@@ -196,19 +195,6 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         ModelState.AddModelError(field, message);
         return ValidationProblem(ModelState);
     }
-
-    private ActionResult ValidationFailed(ValidationResult validation)
-    {
-        foreach (var error in validation.Errors)
-        {
-            ModelState.AddModelError(ToCamelCase(error.PropertyName), error.ErrorMessage);
-        }
-
-        return ValidationProblem(ModelState);
-    }
-
-    private static string ToCamelCase(string name) =>
-        string.IsNullOrEmpty(name) ? name : char.ToLowerInvariant(name[0]) + name[1..];
 }
 
 /// <summary>Body returned by login and refresh. The refresh token is only ever sent as an HttpOnly cookie.</summary>
