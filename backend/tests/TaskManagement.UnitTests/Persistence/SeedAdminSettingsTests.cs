@@ -44,6 +44,29 @@ public class SeedAdminSettingsTests
         Assert.DoesNotContain(results, r => r.ErrorMessage!.Contains(password, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("alice@example.test")] // would look like another account's e-mail
+    [InlineData("ab")]                 // too short
+    [InlineData("has space")]
+    public void InvalidUserNames_AreRejected(string userName)
+    {
+        var settings = new SeedAdminSettings { Email = "admin@example.test", UserName = userName, Password = "long-enough-pass" };
+
+        Assert.Contains(Validate(settings), r => r.MemberNames.Contains(nameof(SeedAdminSettings.UserName)));
+    }
+
+    [Fact]
+    public void PasswordLongerThanTheLoginLimit_IsRejected()
+    {
+        var password = new string('x', 129);
+        var settings = new SeedAdminSettings { Email = "admin@example.test", UserName = "admin", Password = password };
+
+        var results = Validate(settings);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(SeedAdminSettings.Password)));
+        Assert.DoesNotContain(results, r => r.ErrorMessage!.Contains(password, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TooLongFullName_IsRejected()
     {

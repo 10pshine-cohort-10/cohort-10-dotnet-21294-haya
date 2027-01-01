@@ -21,4 +21,47 @@ internal static partial class InfrastructureLog
     [LoggerMessage(EventId = 2004, Level = LogLevel.Information,
         Message = "Default admin was created by another instance at the same time; nothing to do")]
     public static partial void AdminSeededByAnotherInstance(ILogger logger);
+
+    // Security events (2100+). Only ids and IPs are logged: never passwords, tokens or the typed login name.
+    [LoggerMessage(EventId = 2100, Level = LogLevel.Information, Message = "User {UserId} registered")]
+    public static partial void UserRegistered(ILogger logger, Guid userId);
+
+    [LoggerMessage(EventId = 2101, Level = LogLevel.Information, Message = "User {UserId} logged in from {ClientIp}")]
+    public static partial void LoginSucceeded(ILogger logger, Guid userId, string clientIp);
+
+    [LoggerMessage(EventId = 2102, Level = LogLevel.Warning,
+        Message = "Failed login for unknown account from {ClientIp}")]
+    public static partial void LoginFailedUnknownAccount(ILogger logger, string clientIp);
+
+    [LoggerMessage(EventId = 2103, Level = LogLevel.Warning,
+        Message = "Failed login for user {UserId} from {ClientIp} (failed attempts: {FailedCount})")]
+    public static partial void LoginFailedWrongPassword(ILogger logger, Guid userId, string clientIp, int failedCount);
+
+    [LoggerMessage(EventId = 2104, Level = LogLevel.Warning,
+        Message = "User {UserId} is locked out until {LockoutEnd} after too many failed logins")]
+    public static partial void AccountLockedOut(ILogger logger, Guid userId, DateTimeOffset lockoutEnd);
+
+    [LoggerMessage(EventId = 2105, Level = LogLevel.Warning,
+        Message = "Login attempt for locked-out user {UserId} from {ClientIp}")]
+    public static partial void LoginWhileLockedOut(ILogger logger, Guid userId, string clientIp);
+
+    [LoggerMessage(EventId = 2106, Level = LogLevel.Warning,
+        Message = "Refresh token reuse detected for user {UserId}; session family {FamilyId} revoked")]
+    public static partial void RefreshTokenReuseDetected(ILogger logger, Guid userId, Guid familyId);
+
+    [LoggerMessage(EventId = 2107, Level = LogLevel.Information, Message = "User {UserId} logged out")]
+    public static partial void LoggedOut(ILogger logger, Guid userId);
+
+    [LoggerMessage(EventId = 2108, Level = LogLevel.Information,
+        Message = "User {UserId} changed the password; {RevokedCount} sessions revoked")]
+    public static partial void PasswordChanged(ILogger logger, Guid userId, int revokedCount);
+
+    [LoggerMessage(EventId = 2109, Level = LogLevel.Warning,
+        Message = "Failed password change for user {UserId}: current password is wrong")]
+    public static partial void PasswordChangeFailed(ILogger logger, Guid userId);
+
+    // 2110-2111 are used by the admin events.
+    [LoggerMessage(EventId = 2112, Level = LogLevel.Warning,
+        Message = "Login for user {UserId} from {ClientIp} rejected: the password or lockout changed during the login")]
+    public static partial void LoginRejectedCredentialsChanged(ILogger logger, Guid userId, string clientIp);
 }

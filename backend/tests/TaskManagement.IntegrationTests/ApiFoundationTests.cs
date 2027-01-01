@@ -9,6 +9,7 @@ namespace TaskManagement.IntegrationTests;
 public class ApiFoundationTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
 {
     private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _authenticatedClient = factory.CreateAuthenticatedClient();
 
     [Fact]
     public async Task Health_IsAvailableAnonymously()
@@ -86,7 +87,7 @@ public class ApiFoundationTests(TestApiFactory factory) : IClassFixture<TestApiF
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(path, UriKind.Relative));
         request.Headers.Accept.ParseAdd("application/xml");
 
-        var response = await _client.SendAsync(request);
+        var response = await _authenticatedClient.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(expected, response.StatusCode);
@@ -99,11 +100,21 @@ public class ApiFoundationTests(TestApiFactory factory) : IClassFixture<TestApiF
     }
 
     [Fact]
-    public async Task UnknownRoute_ReturnsNotFoundProblemDetails()
+    public async Task UnknownRoute_ReturnsNotFoundProblemDetails_ForAuthenticatedUser()
     {
-        var response = await _client.GetAsync(new Uri("/does-not-exist", UriKind.Relative));
+        var response = await _authenticatedClient.GetAsync(new Uri("/does-not-exist", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task UnknownRoute_ReturnsUnauthorized_ForAnonymousUser()
+    {
+        // Secure by default (fallback policy): anonymous callers cannot even discover which routes exist.
+        var response = await _client.GetAsync(new Uri("/does-not-exist", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
@@ -112,9 +123,11 @@ public class ApiFoundationTests(TestApiFactory factory) : IClassFixture<TestApiF
     [InlineData("/swagger/index.html")]
     public async Task OpenApiAndSwagger_AreNotExposedOutsideDevelopment(string path)
     {
-        var response = await _client.GetAsync(new Uri(path, UriKind.Relative));
+        var anonymous = await _client.GetAsync(new Uri(path, UriKind.Relative));
+        var authenticated = await _authenticatedClient.GetAsync(new Uri(path, UriKind.Relative));
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, authenticated.StatusCode);
     }
 
     [Fact]

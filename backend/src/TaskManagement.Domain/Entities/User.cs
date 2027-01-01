@@ -8,6 +8,10 @@ public class User : AuditableEntity, ISoftDeletable
     public const int FullNameMaxLength = 100;
     public const int EmailMaxLength = 256;
     public const int UserNameMaxLength = 50;
+    public const int UserNameMinLength = 3;
+
+    /// <summary>Letters, digits, '.', '_' and '-' only. No '@', so a user name can never look like an e-mail address.</summary>
+    public const string UserNamePattern = @"\A[A-Za-z0-9._-]+\z";
 
     public required string FullName { get; set; }
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using TaskManagement.Application.Abstractions;
+using TaskManagement.Application.Auth;
 using TaskManagement.Infrastructure.Options;
 using TaskManagement.Infrastructure.Persistence;
 using TaskManagement.Infrastructure.Persistence.Interceptors;
@@ -17,6 +18,8 @@ public static class DependencyInjection
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         // Settings are read lazily from IConfiguration so test hosts can override them.
         services.AddOptions<DatabaseSettings>()
             .Configure<IConfiguration>((settings, configuration) =>
@@ -33,6 +36,11 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<AuthSettings>()
+            .BindConfiguration(AuthSettings.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<AuditSaveChangesInterceptor>();
 
@@ -45,6 +53,7 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<IPasswordHasher, PasswordHasherAdapter>();
+        services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<AdminSeeder>();
         services.AddHostedService<DatabaseInitializer>();
 
