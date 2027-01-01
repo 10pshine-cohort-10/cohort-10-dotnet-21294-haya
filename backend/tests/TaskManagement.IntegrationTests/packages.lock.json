@@ -740,7 +740,7 @@
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
           "Serilog.AspNetCore": "[11.0.0, )",
           "Serilog.Sinks.Async": "[2.2.0, )",
-          "Serilog.Sinks.File": "[7.0.0, )",
+          "Serilog.Sinks.File": "[8.0.0, )",
           "Swashbuckle.AspNetCore.SwaggerUI": "[11.0.1, )",
           "TaskManagement.Application": "[1.0.0, )",
           "TaskManagement.Infrastructure": "[1.0.0, )"
@@ -856,11 +856,11 @@
       },
       "Serilog.Sinks.File": {
         "type": "CentralTransitive",
-        "requested": "[7.0.0, )",
-        "resolved": "7.0.0",
-        "contentHash": "fKL7mXv7qaiNBUC71ssvn/dU0k9t0o45+qm2XgKAlSt19xF+ijjxyA3R6HmCgfKEKwfcfkwWjayuQtRueZFkYw==",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "qqLAP6BHLoOLsrwC/zsAFu/D60EyCUNyeYKtXkfF1nP6wVcJIlWRrE8hSZhpjeRrHgpL53lB+BSd1iKgITJ6AA==",
         "dependencies": {
-          "Serilog": "4.2.0"
+          "Serilog": "4.4.2"
         }
       },
       "Swashbuckle.AspNetCore.SwaggerUI": {
