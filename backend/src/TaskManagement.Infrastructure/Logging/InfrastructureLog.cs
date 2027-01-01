@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using TaskManagement.Application.Users;
+using TaskManagement.Domain.Enums;
 
 namespace TaskManagement.Infrastructure.Logging;
 
@@ -60,7 +62,17 @@ internal static partial class InfrastructureLog
         Message = "Failed password change for user {UserId}: current password is wrong")]
     public static partial void PasswordChangeFailed(ILogger logger, Guid userId);
 
-    // 2110-2111 are used by the admin events.
+    // Admin events (2110+).
+    [LoggerMessage(EventId = 2110, Level = LogLevel.Warning,
+        Message = "Admin {ActorUserId} changed the role of user {TargetUserId} from {OldRole} to {NewRole}")]
+    public static partial void UserRoleChanged(
+        ILogger logger, Guid actorUserId, Guid targetUserId, UserRole oldRole, UserRole newRole);
+
+    [LoggerMessage(EventId = 2111, Level = LogLevel.Warning,
+        Message = "Role change by {ActorUserId} for user {TargetUserId} rejected: {Reason}")]
+    public static partial void RoleChangeRejected(
+        ILogger logger, Guid actorUserId, Guid targetUserId, RoleChangeOutcome reason);
+
     [LoggerMessage(EventId = 2112, Level = LogLevel.Warning,
         Message = "Login for user {UserId} from {ClientIp} rejected: the password or lockout changed during the login")]
     public static partial void LoginRejectedCredentialsChanged(ILogger logger, Guid userId, string clientIp);
