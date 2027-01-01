@@ -6,8 +6,6 @@ namespace TaskManagement.Application.Users;
 public sealed class UserListQuery
 {
     public const int DefaultPageSize = 20;
-    public const int MaxPageSize = 100;
-    public const int MaxPage = 10_000;
     public const int MaxSearchLength = 100;
 
     /// <summary>Matches part of the full name, user name or e-mail (case-insensitive).</summary>
@@ -26,12 +24,6 @@ public sealed record UserSummary(
     string UserName,
     UserRole Role,
     DateTimeOffset CreatedAt);
-
-/// <summary>One page of results plus the numbers a client needs to show paging controls.</summary>
-public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount)
-{
-    public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling(TotalCount / (double)PageSize);
-}
 
 /// <summary>Body of PATCH /users/{id}/role. Nullable so a missing value gives a clear validation error.</summary>
 public sealed record ChangeRoleRequest(UserRole? Role);
